@@ -90,8 +90,8 @@ $('#closeCart').onclick = closeCart;
 $('#overlay').onclick = closeCart;
 $('#menuBtn').onclick = () => { $('#mobileNav').classList.add('show'); $('#overlay').classList.add('show'); $('#menuBtn').setAttribute('aria-expanded', 'true'); };
 // Buscador: se abre debajo del encabezado
-const closeSearch = () => $('#searchBar').classList.remove('show');
-$('#searchBtn').onclick = () => { const b = $('#searchBar'); b.classList.toggle('show'); if (b.classList.contains('show')) setTimeout(() => $('#searchInput').focus(), 50); };
+const closeSearch = () => { $('#searchBar').classList.remove('show'); if (typeof headerClear === 'function') headerClear(); };
+$('#searchBtn').onclick = () => { const b = $('#searchBar'); b.classList.toggle('show'); headerClear(); if (b.classList.contains('show')) setTimeout(() => $('#searchInput').focus(), 50); };
 $('#searchClose').onclick = closeSearch;
 $('#searchBar').onsubmit = e => { e.preventDefault(); const q = $('#searchInput').value.trim(); closeSearch(); location.hash = '#/tienda' + (q ? '?q=' + encodeURIComponent(q) : ''); };
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeCart(); closeSearch(); document.querySelector('.lightbox')?.remove(); } });
@@ -156,6 +156,7 @@ function home() {
       <div><b>Paga como prefieras</b>${(STORE.payments || []).map(m => PAY_LABEL[m]).join(' · ')}</div>
       <div><b>Hecho a mano</b>Piezas únicas, tejidas nudo a nudo</div>
     </section>`;
+  headerClear();
   introAnim(s.intro_style || 'arena');
 }
 
@@ -950,6 +951,17 @@ function buildMenu() {
   $('#fCats').innerHTML = links.map(([h, n]) => `<a href="${esc(h)}">${esc(n)}</a>`).join('');
 }
 
+// En el inicio el encabezado es transparente sobre la foto, y se vuelve sólido al bajar
+function headerClear() {
+  const h = $('.header');
+  document.documentElement.style.setProperty('--hh', h.offsetHeight + 'px');
+  const panels = document.querySelector('.panels');
+  const limit = panels ? panels.offsetTop + panels.offsetHeight - h.offsetHeight - 40 : 0;
+  h.classList.toggle('clear', document.body.classList.contains('home') && !$('#searchBar').classList.contains('show') && scrollY < limit);
+}
+addEventListener('scroll', headerClear, { passive: true });
+addEventListener('resize', headerClear);
+
 // ---------- Router ----------
 function route() {
   window.onCartChange = null;
@@ -960,6 +972,8 @@ function route() {
   closeSearch();
   window.scrollTo(0, 0);
   closeCart();
+  document.body.classList.toggle('home', !parts.length);
+  headerClear();
   if (!parts.length) return home();
   if (parts[0] === 'tienda') return catalog(parts[1]);
   if (parts[0] === 'producto') return product(decodeURIComponent(parts[1] || ''));
