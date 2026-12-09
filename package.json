@@ -1,0 +1,28 @@
+{
+  "name": "juana-love-macrame",
+  "version": "1.0.0",
+  "description": "Tienda online + panel de administración de Juana Love Macramé",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/maninomartina-tech/paginace.git"
+  },
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/maninomartina-tech/paginace/issues"
+  },
+  "homepage": "https://github.com/maninomartina-tech/paginace#readme",
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^5.3.0",
+    "multer": "^2.5.0"
+  },
+  "engines": {
+    "node": ">=22.5"
+  },
+  "private": true
+}

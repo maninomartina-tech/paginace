@@ -1,0 +1,394 @@
+// Tienda Juana Love — frontend
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+let STORE = { settings: {}, categories: [] };
+let PRODUCTS = [];
+let cart = JSON.parse(localStorage.getItem('jl_cart') || '[]');
+
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || 'Error');
+  return data;
+}
+
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ---------- Carrito ----------
+function saveCart() { localStorage.setItem('jl_cart', JSON.stringify(cart)); renderCart(); }
+function addToCart(p, variant, qty = 1) {
+  if (p.variants.length && !variant) return toast('Elegí un talle');
+  const v = p.variants.find(x => x.name === variant);
+  const max = v ? (v.stock == null ? 20 : v.stock) : (p.stock == null ? 20 : p.stock);
+  const ex = cart.find(i => i.product_id === p.id && i.variant === (variant || ''));
+  const current = ex ? ex.qty : 0;
+  if (current + qty > max) return toast('No hay más stock de ese talle');
+  if (ex) ex.qty += qty;
+  else cart.push({ product_id: p.id, slug: p.slug, name: p.name, price: p.price, image: p.images[0] || '', variant: variant || '', qty, max });
+  saveCart(); openCart();
+}
+const cartSubtotal = () => cart.reduce((a, i) => a + i.price * i.qty, 0);
+
+function renderCart() {
+  $('#cartCount').textContent = cart.reduce((a, i) => a + i.qty, 0);
+  const s = STORE.settings;
+  if (!cart.length) {
+    $('#cartItems').innerHTML = `<div class="empty">Tu bolsa está vacía.</div>`;
+    $('#cartFoot').innerHTML = `<a href="#/tienda" class="btn block" onclick="closeCart()">Ver la tienda</a>`;
+    return;
+  }
+  $('#cartItems').innerHTML = cart.map((i, idx) => `
+    <div class="citem">
+      <a href="#/producto/${esc(i.slug)}" onclick="closeCart()"><img src="${esc(i.image)}" alt=""></a>
+      <div><div>${esc(i.name)}</div>${i.variant ? `<div class="var">Talle: ${esc(i.variant)}</div>` : ''}
+        <div class="qty"><button onclick="chQty(${idx},-1)" aria-label="Restar">−</button><span>${i.qty}</span><button onclick="chQty(${idx},1)" aria-label="Sumar">+</button></div></div>
+      <div class="right"><span class="price">${money(i.price * i.qty)}</span><button class="remove" onclick="chQty(${idx},-999)">Quitar</button></div>
+    </div>`).join('');
+  const sub = cartSubtotal(), free = Number(s.free_shipping_from || 0);
+  const missing = free && sub < free ? `<p class="muted" style="margin-bottom:10px">Te faltan ${money(free - sub)} para el envío gratis.</p>` : (free ? `<p style="margin-bottom:10px;color:var(--oliva)">¡Tenés envío gratis!</p>` : '');
+  $('#cartFoot').innerHTML = `${missing}
+    <div class="row"><span>Envío</span><span class="muted">Se calcula en el checkout</span></div>
+    <div class="row total"><span>Subtotal</span><span class="price">${money(sub)}</span></div>
+    <a href="#/checkout" class="btn block" onclick="closeCart()">Finalizar compra</a>`;
+}
+window.chQty = (idx, d) => {
+  const i = cart[idx]; if (!i) return;
+  i.qty += d;
+  if (i.qty > (i.max ?? 20)) { i.qty = i.max; toast('No hay más stock'); }
+  if (i.qty <= 0) cart.splice(idx, 1);
+  saveCart();
+  if (location.hash.startsWith('#/checkout')) route();
+};
+function openCart() { $('#drawer').classList.add('show'); $('#overlay').classList.add('show'); }
+window.closeCart = function () { $('#drawer').classList.remove('show'); $('#mobileNav').classList.remove('show'); $('#overlay').classList.remove('show'); };
+$('#cartBtn').onclick = openCart;
+$('#closeCart').onclick = closeCart;
+$('#overlay').onclick = closeCart;
+$('#menuBtn').onclick = () => { $('#mobileNav').classList.add('show'); $('#overlay').classList.add('show'); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeCart(); document.querySelector('.lightbox')?.remove(); } });
+
+// ---------- Componentes ----------
+function priceHtml(p) {
+  if (p.compare_price && p.compare_price > p.price) {
+    const off = Math.round((1 - p.price / p.compare_price) * 100);
+    return `<span class="price">${money(p.price)}<s>${money(p.compare_price)}</s><span class="off">[-${off}%]</span></span>`;
+  }
+  return `<span class="price">${money(p.price)}</span>`;
+}
+function card(p) {
+  const out = !p.available;
+  const sale = p.compare_price && p.compare_price > p.price;
+  const quick = out ? '' : (p.variants.length
+    ? `<div class="quick">${p.variants.map(v => `<button ${v.stock === 0 ? 'disabled' : ''} onclick="event.preventDefault();quickAdd(${p.id},'${esc(v.name).replace(/'/g, "\\'")}')">${esc(v.name)}</button>`).join('')}</div>`
+    : `<div class="quick"><button onclick="event.preventDefault();quickAdd(${p.id})">Agregar rápido</button></div>`);
+  return `<a class="card" href="#/producto/${esc(p.slug)}">
+    <div class="card-img">
+      ${out ? '<span class="badge out">Sin stock</span>' : sale ? '<span class="badge">Sale</span>' : ''}
+      <img src="${esc(p.images[0] || '/img/logo.png')}" alt="${esc(p.name)}" loading="lazy">
+      ${p.images[1] ? `<img class="alt" src="${esc(p.images[1])}" alt="" loading="lazy">` : ''}
+      ${quick}
+    </div>
+    <div class="card-info"><span class="name">${esc(p.name)}</span>${priceHtml(p)}</div>
+  </a>`;
+}
+window.quickAdd = (id, variant) => {
+  const p = PRODUCTS.find(x => x.id === id);
+  if (p) addToCart(p, variant || '', 1);
+};
+
+// ---------- Páginas ----------
+function home() {
+  const s = STORE.settings;
+  const featured = PRODUCTS.slice(0, 8);
+  const imgs = PRODUCTS.flatMap(p => p.images).filter(Boolean);
+  const cats = STORE.categories.filter(c => PRODUCTS.some(p => p.category_slug === c.slug)).slice(0, 2);
+  app.innerHTML = `
+    <section class="intro">
+      <h1>Juana Love<br><em>macramé</em><br>Hecho a mano</h1>
+      <p>${esc(s.hero_subtitle)}</p>
+      <a href="#/tienda" class="btn">Ver colección</a>
+    </section>
+    ${imgs[0] ? `<section class="banner"><img src="${esc(imgs[1] || imgs[0])}" alt="">
+      <div class="banner-labels"><span>Colección tierra</span><span>${esc(s.hero_title)}</span><span>2026</span></div>
+      <a href="#/tienda" class="btn light banner-cta">Comprar ahora</a></section>` : ''}
+    <div class="section-head"><h2>Nuevos ingresos</h2><a href="#/tienda">Ver todo</a></div>
+    <section class="grid">${featured.map(card).join('') || '<div class="empty">Pronto vas a ver productos acá.</div>'}</section>
+    ${cats.length === 2 ? `<section class="split" style="margin-top:40px">${cats.map(c => {
+      const p = PRODUCTS.find(p => p.category_slug === c.slug);
+      return `<a href="#/tienda/${esc(c.slug)}"><img src="${esc(p.images[0])}" alt="" loading="lazy"><span>${esc(c.name)}</span></a>`;
+    }).join('')}</section>` : ''}
+    <section class="manifesto"><p>Cada pieza se anuda <em>a mano</em>, nudo por nudo, en hilos de algodón y colores de la tierra.</p></section>
+    <section class="perks">
+      <div><b>Envíos a todo el país</b>${Number(s.free_shipping_from) ? `Gratis desde ${money(s.free_shipping_from)}` : 'Despachamos en 48 hs hábiles'}</div>
+      <div><b>${Number(s.transfer_discount) ? s.transfer_discount + '% off' : 'Transferencia'}</b>${Number(s.transfer_discount) ? 'Pagando por transferencia' : 'Pagá como prefieras'}</div>
+      <div><b>Hecho a mano</b>Piezas únicas tejidas en Argentina</div>
+    </section>`;
+}
+
+function catalog(catSlug) {
+  const cat = STORE.categories.find(c => c.slug === catSlug);
+  const params = new URLSearchParams(location.hash.split('?')[1] || '');
+  const sort = params.get('orden') || 'destacados';
+  const q = (params.get('q') || '').toLowerCase();
+  const onlySale = catSlug === 'sale';
+  let list = PRODUCTS.filter(p => (!cat || p.category_slug === cat.slug) && (!onlySale || (p.compare_price > p.price)) && (!q || p.name.toLowerCase().includes(q)));
+  if (sort === 'menor') list.sort((a, b) => a.price - b.price);
+  if (sort === 'mayor') list.sort((a, b) => b.price - a.price);
+  if (sort === 'nuevos') list.sort((a, b) => b.id - a.id);
+  const title = onlySale ? 'Sale' : cat ? cat.name : 'Tienda';
+  const base = '#/tienda' + (catSlug ? '/' + catSlug : '');
+  app.innerHTML = `
+    <div class="catalog-top"><div class="crumbs"><a href="#/">Inicio</a> · <a href="#/tienda">Tienda</a>${cat ? ' · ' + esc(cat.name) : ''}</div>
+      <h1>${esc(title)}</h1></div>
+    <div class="toolbar">
+      <div class="chips">
+        <a class="chip ${!catSlug ? 'active' : ''}" href="#/tienda">Todo</a>
+        ${STORE.categories.map(c => `<a class="chip ${c.slug === catSlug ? 'active' : ''}" href="#/tienda/${esc(c.slug)}">${esc(c.name)}</a>`).join('')}
+        ${PRODUCTS.some(p => p.compare_price > p.price) ? `<a class="chip ${onlySale ? 'active' : ''}" href="#/tienda/sale">Sale</a>` : ''}
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span class="muted">Resultados [${list.length}]</span>
+        <input id="search" placeholder="Buscar…" value="${esc(q)}">
+        <select id="sort">
+          <option value="destacados">Destacados</option><option value="nuevos">Más nuevos</option>
+          <option value="menor">Menor precio</option><option value="mayor">Mayor precio</option>
+        </select>
+      </div>
+    </div>
+    <section class="grid">${list.map(card).join('')}</section>
+    ${list.length ? '' : '<div class="empty">No encontramos productos.</div>'}`;
+  const go = () => {
+    const p = new URLSearchParams();
+    if ($('#sort').value !== 'destacados') p.set('orden', $('#sort').value);
+    if ($('#search').value.trim()) p.set('q', $('#search').value.trim());
+    location.hash = base + (p.toString() ? '?' + p : '');
+  };
+  $('#sort').value = sort;
+  $('#sort').onchange = go;
+  $('#search').onkeydown = e => { if (e.key === 'Enter') go(); };
+  if (q) { $('#search').focus(); }
+}
+
+async function product(slug) {
+  let p = PRODUCTS.find(x => x.slug === slug);
+  if (!p) { try { p = await api('/api/products/' + encodeURIComponent(slug)); } catch { return notFound(); } }
+  const s = STORE.settings;
+  const disc = Number(s.transfer_discount || 0);
+  let variant = p.variants.length === 1 && p.variants[0].stock !== 0 ? p.variants[0].name : '';
+  let qty = 1;
+  const related = PRODUCTS.filter(x => x.id !== p.id && x.category_slug === p.category_slug).concat(PRODUCTS.filter(x => x.id !== p.id && x.category_slug !== p.category_slug)).slice(0, 4);
+  document.title = p.name + ' — Juana Love Macramé';
+  app.innerHTML = `
+    <div class="crumbs" style="padding:14px 28px">${'<a href="#/">Inicio</a> · <a href="#/tienda">Tienda</a>'}${p.category_name ? ` · <a href="#/tienda/${esc(p.category_slug)}">${esc(p.category_name)}</a>` : ''} · ${esc(p.name)}</div>
+    <div class="pgallery ${p.images.length < 2 ? 'single' : ''}">${(p.images.length ? p.images : ['/img/logo.png']).map(i => `<img src="${esc(i)}" alt="${esc(p.name)}">`).join('')}</div>
+    <section class="pmain">
+      <div><h1>${esc(p.name)}</h1>${p.category_name ? `<div class="cat">${esc(p.category_name)}</div>` : ''}</div>
+      <div class="pinfo">
+        ${priceHtml(p)}
+        ${disc ? `<div class="transfer">${money(p.price * (1 - disc / 100))} pagando con transferencia (${disc}% off)</div>` : ''}
+        <div class="desc">${esc(p.description)}</div>
+        ${p.variants.length ? `<div class="sizes-label">Talle</div><div class="sizes">${p.variants.map(v => `<button class="size ${v.name === variant ? 'active' : ''}" data-v="${esc(v.name)}" ${v.stock === 0 ? 'disabled' : ''}>${esc(v.name)}</button>`).join('')}</div>` : ''}
+        ${p.available ? `<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><div class="qty"><button id="qm">−</button><span id="qv">1</span><button id="qp">+</button></div><span class="muted" id="stockMsg"></span></div>
+          <button class="btn block" id="addBtn">Agregar a la bolsa</button>`
+          : `<button class="btn block" disabled>Sin stock</button>`}
+        <a class="btn ghost block" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}?text=${encodeURIComponent('Hola! Quiero consultar por ' + p.name)}">Consultar por WhatsApp</a>
+        <div class="pmeta">
+          <details><summary>Envíos</summary><p>Enviamos a todo el país. ${Number(s.free_shipping_from) ? `Envío gratis en compras desde ${money(s.free_shipping_from)}. ` : ''}${esc(s.pickup_address)}.</p></details>
+          <details><summary>Medios de pago</summary><p>Transferencia bancaria${disc ? ` (${disc}% de descuento)` : ''}, Mercado Pago o efectivo al retirar.</p></details>
+          <details><summary>Cuidados</summary><p>Lavar a mano con agua fría y jabón neutro. Secar a la sombra, en horizontal. No usar secarropas.</p></details>
+        </div>
+      </div>
+    </section>
+    ${related.length ? `<div class="section-head"><h2>También te puede gustar</h2><a href="#/tienda">Ver todo</a></div><section class="grid">${related.map(card).join('')}</section>` : ''}`;
+  const stockOf = () => { const v = p.variants.find(x => x.name === variant); return v ? v.stock : p.stock; };
+  const upd = () => {
+    const st = stockOf();
+    $('#qv') && ($('#qv').textContent = qty);
+    $('#stockMsg') && ($('#stockMsg').textContent = st != null && st <= 3 && st > 0 ? `¡Quedan ${st}!` : '');
+  };
+  app.querySelectorAll('.size').forEach(b => b.onclick = () => {
+    variant = b.dataset.v; qty = 1;
+    app.querySelectorAll('.size').forEach(x => x.classList.toggle('active', x === b)); upd();
+  });
+  if ($('#qm')) {
+    $('#qm').onclick = () => { qty = Math.max(1, qty - 1); upd(); };
+    $('#qp').onclick = () => { const st = stockOf(); qty = Math.min(st == null ? 20 : st, qty + 1); upd(); };
+    $('#addBtn').onclick = () => addToCart(p, variant, qty);
+  }
+  app.querySelectorAll('.pgallery img').forEach(img => img.onclick = () => {
+    const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = `<img src="${img.src}" alt="">`;
+    lb.onclick = () => lb.remove(); document.body.appendChild(lb);
+  });
+  upd();
+}
+
+function checkout() {
+  const s = STORE.settings;
+  if (!cart.length) { app.innerHTML = `<div class="done"><h1>Tu bolsa está vacía</h1><p style="margin:20px 0">Sumá algo lindo antes de finalizar.</p><a class="btn" href="#/tienda">Ir a la tienda</a></div>`; return; }
+  const saved = JSON.parse(localStorage.getItem('jl_customer') || '{}');
+  let ship = saved.shipping_method || 'envio', pay = saved.payment_method || 'transferencia';
+  const disc = Number(s.transfer_discount || 0);
+  app.innerHTML = `
+    <form class="checkout" id="ckForm" novalidate>
+      <div>
+        <h1>Checkout</h1>
+        <h3>1. Tus datos</h3>
+        <div class="fields">
+          <div class="field full"><label>Nombre y apellido *</label><input name="customer_name" required autocomplete="name"></div>
+          <div class="field"><label>Email *</label><input name="customer_email" type="email" required autocomplete="email"></div>
+          <div class="field"><label>Teléfono / WhatsApp *</label><input name="customer_phone" type="tel" required autocomplete="tel"></div>
+          <div class="field"><label>DNI</label><input name="customer_dni" inputmode="numeric"></div>
+        </div>
+        <h3>2. Entrega</h3>
+        <label class="opt" data-ship="envio"><input type="radio" name="shipping_method" value="envio"><div><b>Envío a domicilio</b><small>Correo a todo el país · 3 a 7 días hábiles</small></div><span class="r" id="shipPrice"></span></label>
+        <label class="opt" data-ship="retiro"><input type="radio" name="shipping_method" value="retiro"><div><b>Retiro</b><small>${esc(s.pickup_address)}</small></div><span class="r">Gratis</span></label>
+        <div class="fields" id="addr" style="margin-top:12px">
+          <div class="field full"><label>Calle, número, piso/depto *</label><input name="address" autocomplete="street-address"></div>
+          <div class="field"><label>Ciudad *</label><input name="city" autocomplete="address-level2"></div>
+          <div class="field"><label>Provincia *</label><input name="province" autocomplete="address-level1"></div>
+          <div class="field"><label>Código postal *</label><input name="zip" autocomplete="postal-code"></div>
+        </div>
+        <h3>3. Pago</h3>
+        <label class="opt" data-pay="transferencia"><input type="radio" name="payment_method" value="transferencia"><div><b>Transferencia bancaria</b><small>Te mostramos el alias al confirmar</small></div>${disc ? `<span class="r" style="color:var(--oliva)">${disc}% off</span>` : ''}</label>
+        <label class="opt" data-pay="mercadopago"><input type="radio" name="payment_method" value="mercadopago"><div><b>Mercado Pago</b><small>Tarjetas de crédito, débito o dinero en cuenta</small></div></label>
+        <label class="opt" data-pay="efectivo"><input type="radio" name="payment_method" value="efectivo"><div><b>Efectivo</b><small>Solo para retiro</small></div></label>
+        <div class="field" style="margin-top:16px"><label>Notas para la compra (opcional)</label><textarea name="notes" rows="2"></textarea></div>
+        <div id="ckErr"></div>
+      </div>
+      <aside class="summary">
+        <h3 style="margin-top:0">Resumen</h3>
+        ${cart.map(i => `<div class="citem"><img src="${esc(i.image)}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="var">Talle ${esc(i.variant)}</div>` : ''}<div class="var">x${i.qty}</div></div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
+        <div style="margin-top:16px" id="totals"></div>
+        <button class="btn block" id="payBtn" type="submit">Confirmar compra</button>
+        <p class="muted" style="font-size:12px;margin-top:10px">Al confirmar reservamos tu pedido y te contactamos por WhatsApp.</p>
+      </aside>
+    </form>`;
+  const f = $('#ckForm');
+  for (const [k, v] of Object.entries(saved)) if (f.elements[k] && f.elements[k].type !== 'radio') f.elements[k].value = v;
+  const calc = () => {
+    const sub = cartSubtotal();
+    const free = Number(s.free_shipping_from || 0);
+    const shipCost = ship === 'envio' ? (free && sub >= free ? 0 : Number(s.shipping_cost || 0)) : 0;
+    const d = pay === 'transferencia' ? Math.round(sub * disc / 100) : 0;
+    $('#shipPrice').textContent = free && sub >= free ? 'Gratis' : money(s.shipping_cost);
+    $('#totals').innerHTML = `<div class="row"><span>Subtotal</span><span class="price">${money(sub)}</span></div>
+      ${d ? `<div class="row" style="color:var(--oliva)"><span>Descuento transferencia</span><span>−${money(d)}</span></div>` : ''}
+      <div class="row"><span>Envío</span><span>${shipCost ? money(shipCost) : 'Gratis'}</span></div>
+      <div class="row total"><span>Total</span><span class="price">${money(sub - d + shipCost)}</span></div>`;
+    $('#addr').style.display = ship === 'envio' ? '' : 'none';
+    f.querySelectorAll('[data-ship]').forEach(o => { o.classList.toggle('active', o.dataset.ship === ship); o.querySelector('input').checked = o.dataset.ship === ship; });
+    f.querySelectorAll('[data-pay]').forEach(o => {
+      const dis = o.dataset.pay === 'efectivo' && ship !== 'retiro';
+      o.style.opacity = dis ? .45 : 1; o.querySelector('input').disabled = dis;
+      o.classList.toggle('active', o.dataset.pay === pay); o.querySelector('input').checked = o.dataset.pay === pay;
+    });
+  };
+  f.querySelectorAll('[data-ship] input').forEach(i => i.onchange = () => { ship = i.value; if (ship !== 'retiro' && pay === 'efectivo') pay = 'transferencia'; calc(); });
+  f.querySelectorAll('[data-pay] input').forEach(i => i.onchange = () => { pay = i.value; calc(); });
+  calc();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(f));
+    data.shipping_method = ship; data.payment_method = pay;
+    const err = msg => { $('#ckErr').innerHTML = `<div class="error">${esc(msg)}</div>`; };
+    if (!data.customer_name || !data.customer_email || !data.customer_phone) return err('Completá nombre, email y teléfono.');
+    if (!/^\S+@\S+\.\S+$/.test(data.customer_email)) return err('Revisá el email.');
+    if (ship === 'envio' && !(data.address && data.city && data.province && data.zip)) return err('Completá la dirección de envío.');
+    localStorage.setItem('jl_customer', JSON.stringify({ ...data, notes: '' }));
+    $('#payBtn').disabled = true; $('#payBtn').textContent = 'Procesando…';
+    try {
+      const order = await api('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, items: cart.map(i => ({ product_id: i.product_id, variant: i.variant, qty: i.qty })) }) });
+      cart = []; saveCart();
+      sessionStorage.setItem('jl_last_order', JSON.stringify({ ...order, name: data.customer_name }));
+      PRODUCTS = await api('/api/products');
+      location.hash = '#/gracias';
+    } catch (ex) { err(ex.message); $('#payBtn').disabled = false; $('#payBtn').textContent = 'Confirmar compra'; }
+  };
+}
+
+function thanks() {
+  const o = JSON.parse(sessionStorage.getItem('jl_last_order') || 'null');
+  if (!o) { location.hash = '#/'; return; }
+  const p = o.payment;
+  const msg = `Hola! Hice la compra #${o.number} por ${money(o.total)} a nombre de ${o.name}.` + (p.method === 'transferencia' ? ' Te envío el comprobante.' : '');
+  let box = '';
+  if (p.method === 'transferencia') box = `<p><b>Transferí ${money(o.total)} a:</b></p>
+    <p>Alias: <b>${esc(p.alias)}</b> <button class="copy" onclick="navigator.clipboard.writeText('${esc(p.alias)}');toast('Alias copiado')">Copiar</button></p>
+    ${p.cbu ? `<p>CBU/CVU: <b>${esc(p.cbu)}</b> <button class="copy" onclick="navigator.clipboard.writeText('${esc(p.cbu)}');toast('CBU copiado')">Copiar</button></p>` : ''}
+    <p>Titular: ${esc(p.holder)}</p><p class="muted" style="margin-top:10px">Mandanos el comprobante por WhatsApp y despachamos tu pedido.</p>`;
+  else if (p.method === 'mercadopago') box = p.mp_link
+    ? `<p><b>Pagá ${money(o.total)} con Mercado Pago:</b></p><p style="margin-top:12px"><a class="btn" href="${esc(p.mp_link)}" target="_blank" rel="noopener">Pagar con Mercado Pago</a></p>`
+    : `<p>Te enviamos el link de pago de Mercado Pago por WhatsApp en breve.</p>`;
+  else box = `<p>Pagás ${money(o.total)} en efectivo al retirar. Te escribimos para coordinar.</p>`;
+  app.innerHTML = `<div class="done">
+    <p class="muted">Compra #${o.number}</p>
+    <h1>¡Gracias, ${esc(o.name.split(' ')[0])}!</h1>
+    <p style="margin-top:16px">Recibimos tu pedido. Reservamos tus productos.</p>
+    <div class="box">${box}</div>
+    <a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(o.whatsapp)}?text=${encodeURIComponent(msg)}">Avisar por WhatsApp</a>
+    <p style="margin-top:20px"><a href="#/tienda" style="text-decoration:underline">Seguir comprando</a></p></div>`;
+}
+
+function help() {
+  const s = STORE.settings;
+  app.innerHTML = `<div class="page"><h1>Envíos y pagos</h1>
+    <h3>Envíos</h3><p>Enviamos a todo el país por correo. Costo fijo de ${money(s.shipping_cost)}${Number(s.free_shipping_from) ? ` y gratis en compras desde ${money(s.free_shipping_from)}` : ''}. Despachamos dentro de las 48 hs hábiles de acreditado el pago.</p>
+    <h3>Retiro</h3><p>${esc(s.pickup_address)}.</p>
+    <h3>Pagos</h3><p>Transferencia bancaria${Number(s.transfer_discount) ? ` con ${s.transfer_discount}% de descuento` : ''}, Mercado Pago (tarjetas y dinero en cuenta) o efectivo al retirar.</p>
+    <h3>Cambios</h3><p>Tenés 15 días desde que recibís tu pedido para cambiarlo. La prenda tiene que estar sin uso. Escribinos por WhatsApp.</p>
+    <p style="margin-top:28px"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}">Escribinos</a></p></div>`;
+}
+function about() {
+  const s = STORE.settings;
+  const img = PRODUCTS.flatMap(p => p.images)[0];
+  app.innerHTML = `<div class="page"><h1>Nosotras</h1><p style="font-size:17px">${esc(s.about)}</p>
+    ${img ? `<img src="${esc(img)}" alt="" style="margin-top:30px;width:100%">` : ''}</div>`;
+}
+function notFound() { app.innerHTML = `<div class="done"><h1>No encontrado</h1><p style="margin:20px 0">Esta página no existe.</p><a class="btn" href="#/">Volver al inicio</a></div>`; }
+
+// ---------- Router ----------
+function route() {
+  const h = (location.hash || '#/').slice(1).split('?')[0];
+  const parts = h.split('/').filter(Boolean);
+  document.title = 'Juana Love Macramé';
+  document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('active', location.hash.startsWith(a.getAttribute('href')) && a.getAttribute('href') !== '#/'));
+  window.scrollTo(0, 0);
+  closeCart();
+  if (!parts.length) return home();
+  if (parts[0] === 'tienda') return catalog(parts[1]);
+  if (parts[0] === 'producto') return product(decodeURIComponent(parts[1] || ''));
+  if (parts[0] === 'checkout') return checkout();
+  if (parts[0] === 'gracias') return thanks();
+  if (parts[0] === 'ayuda') return help();
+  if (parts[0] === 'nosotras') return about();
+  notFound();
+}
+window.addEventListener('hashchange', route);
+
+(async function init() {
+  try {
+    [STORE, PRODUCTS] = await Promise.all([api('/api/store'), api('/api/products')]);
+  } catch { app.innerHTML = '<div class="empty">No pudimos cargar la tienda. Probá de nuevo en un rato.</div>'; return; }
+  const s = STORE.settings;
+  $('#announce').textContent = s.announcement || '';
+  const navCats = STORE.categories.filter(c => PRODUCTS.some(p => p.category_slug === c.slug));
+  const links = [['#/tienda', 'Tienda'], ...navCats.slice(0, 4).map(c => ['#/tienda/' + c.slug, c.name])];
+  if (PRODUCTS.some(p => p.compare_price > p.price)) links.push(['#/tienda/sale', 'Sale']);
+  $('#nav').innerHTML = links.map(([h, n]) => `<a href="${esc(h)}">${esc(n)}</a>`).join('');
+  $('#mobileNav').innerHTML = `<a href="#/">Inicio</a>` + links.map(([h, n]) => `<a href="${esc(h)}">${esc(n)}</a>`).join('') + `<a href="#/ayuda">Ayuda</a>`;
+  const ig = 'https://instagram.com/' + (s.instagram || '').replace('@', '');
+  $('#igLink').href = ig; $('#fIg').href = ig; $('#fIg').textContent = '@' + (s.instagram || '').replace('@', '');
+  $('#fEmail').textContent = s.email || '';
+  $('#fWa').innerHTML = s.whatsapp ? `<a href="https://wa.me/${esc(s.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : '';
+  $('#fCats').innerHTML = links.map(([h, n]) => `<a href="${esc(h)}">${esc(n)}</a>`).join('');
+  $('#year').textContent = new Date().getFullYear();
+  // refrescar precio/stock de lo guardado en el carrito
+  cart = cart.filter(i => PRODUCTS.some(p => p.id === i.product_id)).map(i => ({ ...i, price: PRODUCTS.find(p => p.id === i.product_id).price }));
+  renderCart();
+  route();
+})();

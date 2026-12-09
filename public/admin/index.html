@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administrador · Juana Love</title>
+<link rel="icon" href="/img/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Cormorant+Garamond:wght@500&family=Allura&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/admin/admin.css">
+</head>
+<body>
+<div id="login" class="login hidden">
+  <form id="loginForm" class="login-card">
+    <div class="brand"><span class="b1">Juana Love</span><span class="b2">macrame</span></div>
+    <p class="muted">Ingresá a tu administrador</p>
+    <input type="password" id="pass" placeholder="Contraseña" autocomplete="current-password" required>
+    <button class="btn primary block">Ingresar</button>
+    <div id="loginErr" class="err"></div>
+  </form>
+</div>
+
+<div id="shell" class="shell hidden">
+  <aside class="side" id="side">
+    <div class="side-brand"><span class="b1">Juana Love</span><span class="b2">macrame</span></div>
+    <nav>
+      <a href="#/" data-nav="inicio"><i>⌂</i>Inicio</a>
+      <a href="#/ventas" data-nav="ventas"><i>🛍</i>Ventas <span class="pill" id="navPending"></span></a>
+      <div class="group">
+        <a href="#/productos" data-nav="productos"><i>▦</i>Productos</a>
+        <a href="#/productos" class="sub" data-nav="productos-lista">Lista de productos</a>
+        <a href="#/inventario" class="sub" data-nav="inventario">Inventario</a>
+        <a href="#/categorias" class="sub" data-nav="categorias">Categorías</a>
+      </div>
+      <a href="#/clientes" data-nav="clientes"><i>☺</i>Clientes</a>
+      <a href="#/configuracion" data-nav="configuracion"><i>⚙</i>Configuración</a>
+    </nav>
+    <div class="side-foot">
+      <a href="/" target="_blank" class="btn block">Ver mi tienda ↗</a>
+      <button class="link" id="logout">Cerrar sesión</button>
+    </div>
+  </aside>
+  <div class="main">
+    <header class="topbar">
+      <button class="burger" id="burger" aria-label="Menú">☰</button>
+      <div class="crumb" id="crumb"></div>
+      <a href="/" target="_blank" class="top-link">Ver tienda ↗</a>
+    </header>
+    <div class="content" id="view"></div>
+  </div>
+</div>
+<div class="side-overlay" id="sideOverlay"></div>
+<div class="toast" id="toast"></div>
+<div class="modal-wrap hidden" id="modal"><div class="modal" id="modalBox"></div></div>
+<script src="/admin/admin.js"></script>
+</body>
+</html>
