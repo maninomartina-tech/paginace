@@ -455,10 +455,7 @@ async function settings() {
           <div class="f-row">${F('shipping_cost', 'Costo de envío a domicilio ($)', '', 'number')}${F('free_shipping_from', 'Envío gratis desde ($)', 'Poné 0 para desactivar', 'number')}</div>
           ${F('pickup_address', 'Info de retiro', 'Ej: Retiro en Palermo, coordinamos por WhatsApp')}
         </div>
-        <div class="card"><h2>Inicio de la tienda <small>Texto grande de la animación de entrada</small></h2>
-          ${F('intro_line1', 'Línea 1')}${F('intro_line2', 'Línea 2')}${F('intro_line3', 'Línea 3')}
-        </div>
-        <div class="card"><h2>Banners del inicio <small>Fotos a pantalla completa, de a una</small></h2>
+        <div class="card"><h2>Banners del inicio <small>El primero es el que aparece debajo de la arena</small></h2>
           <div id="bannerList"></div>
           <button type="button" class="btn sm" id="addBanner">+ Agregar banner</button>
           <input type="file" id="bannerFile" accept="image/*" hidden>

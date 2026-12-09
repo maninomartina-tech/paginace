@@ -110,18 +110,10 @@ function home() {
   let banners = [];
   try { banners = JSON.parse(s.banners || '[]').filter(b => b.image); } catch {}
   if (!banners.length && imgs[0]) banners = [{ image: imgs[0], l1: 'Juana Love', l2: 'Macramé', l3: 'Colección' }];
-  // Stickers de la intro: [x%, y%, rotación, color]
-  const STK = [[22, 30, -14, 'c'], [44, 22, 4, 't'], [66, 26, -6, 'c'], [80, 18, 38, 't'], [18, 58, 10, 't'], [38, 52, -8, 'c'], [60, 56, 12, 't'], [28, 78, -20, 'c'], [52, 82, 6, 't'], [76, 70, -12, 'c']];
-  const lines = [s.intro_line1, s.intro_line2, s.intro_line3].filter(Boolean);
   app.innerHTML = `
-    <section class="intro2" id="intro2">
-      <div class="intro-type">${lines.map((l, i) => `<span style="--i:${i}">${esc(l)}</span>`).join('')}</div>
-      <div class="stickers" aria-hidden="true">${STK.map(([x, y, r, c], i) => `<span class="stk ${c}" style="left:${x}%;top:${y}%;--r:${r}deg;--d:${(0.15 + i * 0.09).toFixed(2)}s"><b>Juana Love</b><i>macrame</i></span>`).join('')}</div>
-      <a href="#/tienda" class="scroll-hint" onclick="event.preventDefault();document.querySelector('.panels').scrollIntoView({behavior:'smooth'})">Deslizá ↓</a>
-    </section>
     <section class="panels">${banners.map((b, i) => `
       <div class="panel">
-        <img src="${esc(b.image)}" alt="" ${i ? 'loading="lazy"' : ''}>
+        <img src="${esc(b.image)}" alt="" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}>
         <div class="plabels"><span>${esc(b.l1)}</span><span>${esc(b.l2)}</span><span>${esc(b.l3)}</span></div>
         <a href="#/tienda" class="btn light panel-cta">Ver colección</a>
       </div>`).join('')}
@@ -138,21 +130,111 @@ function home() {
       <div><b>${Number(s.transfer_discount) ? s.transfer_discount + '% off' : 'Transferencia'}</b>${Number(s.transfer_discount) ? 'Pagando por transferencia' : 'Pagá como prefieras'}</div>
       <div><b>Hecho a mano</b>Piezas únicas tejidas en Argentina</div>
     </section>`;
-  playIntro();
+  sandIntro();
 }
 
-// Los stickers se pegan uno arriba del otro y después salen volando
-function playIntro() {
-  const stk = [...document.querySelectorAll('.stk')];
-  if (!stk.length) return;
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { stk.forEach(e => e.remove()); return; }
-  const leave = setTimeout(() => stk.forEach((e, i) => setTimeout(() => {
-    const ang = Math.random() * Math.PI * 2, dist = 60 + Math.random() * 50;
-    e.style.setProperty('--dx', Math.cos(ang) * dist + 'vw');
-    e.style.setProperty('--dy', Math.sin(ang) * dist + 'vh');
-    e.classList.add('off');
-  }, i * 45)), 2100);
-  window.addEventListener('hashchange', () => clearTimeout(leave), { once: true });
+// ---------- Intro de arena: la pantalla arranca cubierta de arena; al deslizar, la arena cae y aparece la primera foto ----------
+function sandIntro() {
+  let seen = false;
+  try { seen = sessionStorage.getItem('jl_sand') === '1'; } catch {}
+  if (seen || matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.sand')) return;
+  const W = innerWidth, H = innerHeight;
+  const cv = document.createElement('canvas');
+  cv.className = 'sand'; cv.width = W; cv.height = H;
+  cv.setAttribute('aria-label', 'Deslizá para entrar');
+  document.body.appendChild(cv);
+  const ctx = cv.getContext('2d');
+  const root = document.documentElement;
+  root.style.overflow = 'hidden';
+
+  // Textura: base arena + ondas de viento + granos
+  const tex = document.createElement('canvas'); tex.width = W; tex.height = H;
+  const t = tex.getContext('2d');
+  const img = t.createImageData(W, H), d = img.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    const ripple = Math.sin(y * 0.055 + Math.sin(x * 0.006) * 4 + Math.sin(x * 0.0015) * 6) * 7;
+    const shade = (y / H) * -10;
+    const n = Math.random(), grain = (n - 0.5) * 26 + (n > 0.985 ? -38 : 0) + (n < 0.01 ? 30 : 0);
+    const v = ripple + shade + grain;
+    d[i] = 226 + v; d[i + 1] = 204 + v * 0.95; d[i + 2] = 170 + v * 0.85; d[i + 3] = 255;
+  }
+  t.putImageData(img, 0, 0);
+  // Logo marcado en la arena (sombra arriba, luz abajo), cuando cargan las fuentes de la marca
+  const drawLogo = () => {
+    const big = Math.min(W * 0.13, 150);
+    t.textAlign = 'center'; t.textBaseline = 'middle';
+    const engrave = (txt, font, x, y) => {
+      t.font = font;
+      t.fillStyle = 'rgba(255,245,228,.55)'; t.fillText(txt, x, y + 2);
+      t.fillStyle = 'rgba(120,84,52,.55)'; t.fillText(txt, x, y);
+    };
+    engrave('Juana Love', `500 ${big}px "Cormorant Garamond", Georgia, serif`, W / 2, H * 0.46);
+    engrave('macrame', `${big * 0.55}px Allura, cursive`, W / 2 + big * 1.4, H * 0.46 + big * 0.62);
+    t.font = '500 12px "DM Sans", sans-serif'; t.fillStyle = 'rgba(91,58,41,.75)';
+    t.fillText('DESLIZÁ PARA DESCUBRIR', W / 2, H - 46);
+  };
+  ctx.drawImage(tex, 0, 0);
+  const fontsReady = document.fonts ? Promise.all([document.fonts.load('500 40px "Cormorant Garamond"'), document.fonts.load('40px Allura'), document.fonts.load('500 12px "DM Sans"')]) : Promise.resolve();
+  Promise.race([fontsReady, new Promise(r => setTimeout(r, 1500))]).catch(() => {}).then(() => { drawLogo(); if (waiting) ctx.drawImage(tex, 0, 0); });
+  // pulso suave del texto de ayuda mientras espera
+  let waiting = true, t0 = performance.now();
+  (function idle(now) {
+    if (!waiting) return;
+    ctx.drawImage(tex, 0, H - 80, W, 80, 0, H - 80, W, 80);
+    const k = (Math.sin((now - t0) / 380) + 1) / 2;
+    ctx.fillStyle = `rgba(226,204,170,${0.55 * k})`; ctx.fillRect(0, H - 60, W, 30);
+    ctx.fillStyle = 'rgba(91,58,41,.8)'; ctx.font = '14px "DM Sans", sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('↓', W / 2, H - 22 + k * 4);
+    requestAnimationFrame(idle);
+  })(t0);
+
+  const fall = () => {
+    if (!waiting) return;
+    waiting = false;
+    ['wheel', 'touchmove', 'keydown', 'click'].forEach(ev => removeEventListener(ev, fall));
+    try { sessionStorage.setItem('jl_sand', '1'); } catch {}
+    const B = W > 900 ? 6 : 5, cols = Math.ceil(W / B), rows = Math.ceil(H / B);
+    const g = H * 3.2;
+    const n = cols * rows;
+    const x0 = new Float32Array(n), y0 = new Float32Array(n), del = new Float32Array(n), vx = new Float32Array(n), vy0 = new Float32Array(n);
+    let k = 0;
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++, k++) {
+      x0[k] = c * B; y0[k] = r * B;
+      // abajo cae primero, arriba después, con algo de azar: como un médano que se desarma
+      del[k] = (1 - r / rows) * 0.55 + Math.random() * 0.35 + Math.abs(c / cols - 0.5) * 0.15;
+      vx[k] = (Math.random() - 0.5) * 60; vy0[k] = Math.random() * 80;
+    }
+    const start = performance.now();
+    const first = document.querySelector('.panel img');
+    first && first.classList.add('reveal');
+    const src = new Uint32Array(t.getImageData(0, 0, W, H).data.buffer);
+    const out = ctx.createImageData(W, H), dst = new Uint32Array(out.data.buffer);
+    (function frame(now) {
+      const s = (now - start) / 1000;
+      dst.fill(0);
+      let alive = 0;
+      for (let i = 0; i < n; i++) {
+        const tt = s - del[i];
+        let y = y0[i], x = x0[i];
+        if (tt > 0) { y = (y + vy0[i] * tt + 0.5 * g * tt * tt) | 0; x = (x + vx[i] * tt) | 0; }
+        if (y >= H) continue;
+        alive++;
+        const sx = x0[i], sy = y0[i];
+        const bw = Math.min(B, W - sx, W - x), bh = Math.min(B, H - sy, H - y);
+        if (bw <= 0 || x < 0) continue;
+        for (let r = 0; r < bh; r++) {
+          const so = (sy + r) * W + sx, d0 = (y + r) * W + x;
+          for (let c = 0; c < bw; c++) dst[d0 + c] = src[so + c];
+        }
+      }
+      ctx.putImageData(out, 0, 0);
+      if (alive) requestAnimationFrame(frame);
+      else { cv.remove(); root.style.overflow = ''; }
+    })(start);
+  };
+  ['wheel', 'touchmove', 'keydown', 'click'].forEach(ev => addEventListener(ev, fall, { passive: true }));
+  addEventListener('hashchange', () => { if (waiting) { waiting = false; cv.remove(); root.style.overflow = ''; } }, { once: true });
 }
 
 function catalog(catSlug) {
