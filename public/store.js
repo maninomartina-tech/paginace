@@ -130,14 +130,160 @@ function home() {
       <div><b>${Number(s.transfer_discount) ? s.transfer_discount + '% off' : 'Transferencia'}</b>${Number(s.transfer_discount) ? 'Pagando por transferencia' : 'Pagá como prefieras'}</div>
       <div><b>Hecho a mano</b>Piezas únicas tejidas en Argentina</div>
     </section>`;
-  sandIntro();
+  introAnim(s.intro_style || 'tejido');
+}
+
+function introAnim(style) {
+  let seen = false;
+  try { seen = sessionStorage.getItem('jl_intro') === '1'; } catch {}
+  if (seen || style === 'ninguna' || matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.sand')) return;
+  (style === 'arena' ? sandIntro : weaveIntro)();
+}
+
+// ---------- Intro de tejido: una red de macramé se teje nudo a nudo; al deslizar, se desteje y los hilos caen ----------
+function weaveIntro() {
+  const W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  const cv = document.createElement('canvas');
+  cv.className = 'sand'; cv.width = W * dpr; cv.height = H * dpr;
+  cv.setAttribute('aria-label', 'Deslizá para entrar');
+  document.body.appendChild(cv);
+  const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
+  const root = document.documentElement; root.style.overflow = 'hidden';
+
+  // Red en rombos: nudos en filas alternadas, cada nudo baja con dos hilos (izquierda y derecha)
+  const S = W > 900 ? 62 : 44, V = S * 0.92;
+  const cols = Math.ceil(W / S) + 2, rows = Math.ceil(H / V) + 2;
+  const knots = [], cords = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const x = (c - 1) * S + (r % 2 ? S / 2 : 0) + (Math.random() - .5) * 3, y = (r - 1) * V + (Math.random() - .5) * 3;
+    knots.push({ x, y, r, born: r * 0.075 + c * 0.006 + Math.random() * 0.05 });
+  }
+  const K = (r, c) => (r >= 0 && r < rows && c >= 0 && c < cols) ? knots[r * cols + c] : null;
+  for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols; c++) {
+    const a = K(r, c);
+    const left = K(r + 1, r % 2 ? c : c - 1), right = K(r + 1, r % 2 ? c + 1 : c);
+    for (const b of [left, right]) if (b) cords.push({ a, b, born: a.born, len: Math.hypot(b.x - a.x, b.y - a.y) });
+  }
+  const tag = { x: W / 2, y: H * 0.47, w: Math.min(W * 0.42, 340), h: Math.min(W * 0.42, 340) * 0.42 };
+  const BG = [233, 220, 200];
+  const t0 = performance.now();
+  let phase = 'weave', fallStart = 0, netCache = null;
+  const maxBorn = Math.max(...knots.map(k => k.born));
+
+  // Textura de hilo retorcido: rayas diagonales claras y oscuras
+  const pc = document.createElement('canvas'); pc.width = pc.height = 6;
+  { const q = pc.getContext('2d'); q.fillStyle = '#D8BE97'; q.fillRect(0, 0, 6, 6);
+    q.strokeStyle = 'rgba(140,98,60,.55)'; q.lineWidth = 1.6; q.beginPath(); q.moveTo(-1, 7); q.lineTo(7, -1); q.stroke();
+    q.strokeStyle = 'rgba(255,248,235,.6)'; q.lineWidth = .8; q.beginPath(); q.moveTo(-1, 4); q.lineTo(4, -1); q.moveTo(2, 7); q.lineTo(7, 2); q.stroke(); }
+  const cordPat = ctx.createPattern(pc, 'repeat');
+  function cordPath(list, get) {
+    ctx.beginPath();
+    for (const cd of list) { const [ax, ay, bx, by] = get(cd); if (ax == null) continue; ctx.moveTo(ax, ay); ctx.lineTo(bx, by); }
+  }
+  function strokeCords(list, get) {
+    ctx.lineCap = 'round';
+    cordPath(list, (cd) => { const p = get(cd); return p[0] == null ? p : [p[0] + 1.5, p[1] + 2.5, p[2] + 1.5, p[3] + 2.5]; });
+    ctx.strokeStyle = 'rgba(60,38,24,.28)'; ctx.lineWidth = 5; ctx.stroke();      // sombra
+    cordPath(list, get);
+    ctx.strokeStyle = cordPat; ctx.lineWidth = 4.5; ctx.stroke();                                      // hilo con torsión
+  }
+  // El nudo se dibuja una vez en un sprite y después se copia (mucho más rápido)
+  const KS = 24, ks = document.createElement('canvas'); ks.width = ks.height = KS * dpr;
+  { const k = ks.getContext('2d'); k.scale(dpr, dpr); k.translate(KS / 2, KS / 2);
+    k.fillStyle = 'rgba(60,38,24,.3)'; k.beginPath(); k.ellipse(1.5, 3, 7.5, 6, 0, 0, 7); k.fill();
+    k.fillStyle = '#CFB089'; k.beginPath(); k.ellipse(-3, 0, 4.6, 5.4, -.5, 0, 7); k.ellipse(3, 0, 4.6, 5.4, .5, 0, 7); k.fill();
+    k.strokeStyle = 'rgba(110,74,44,.55)'; k.lineWidth = 1; k.stroke();
+    k.fillStyle = 'rgba(255,248,235,.5)'; k.beginPath(); k.ellipse(-3.5, -2, 1.6, 1.1, -.5, 0, 7); k.ellipse(2.5, -2, 1.6, 1.1, .5, 0, 7); k.fill(); }
+  function drawKnot(x, y, sc = 1, rot = 0) {
+    if (!rot && sc === 1) { ctx.drawImage(ks, x - KS / 2, y - KS / 2, KS, KS); return; }
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(sc, sc); ctx.drawImage(ks, -KS / 2, -KS / 2, KS, KS); ctx.restore();
+  }
+  function drawTag(x, y, rot, alpha) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x, y); ctx.rotate(rot);
+    // cordón del que cuelga
+    ctx.strokeStyle = '#D8BE97'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(-tag.w * .18, -tag.h / 2); ctx.lineTo(0, -tag.h / 2 - 34); ctx.lineTo(tag.w * .18, -tag.h / 2); ctx.stroke();
+    drawKnot(0, -tag.h / 2 - 34, 1.1);
+    ctx.fillStyle = 'rgba(43,32,25,.25)'; ctx.fillRect(-tag.w / 2 + 4, -tag.h / 2 + 6, tag.w, tag.h);
+    ctx.fillStyle = '#5B3A29'; ctx.fillRect(-tag.w / 2, -tag.h / 2, tag.w, tag.h);
+    ctx.strokeStyle = 'rgba(244,238,229,.35)'; ctx.setLineDash([4, 4]); ctx.strokeRect(-tag.w / 2 + 7, -tag.h / 2 + 7, tag.w - 14, tag.h - 14); ctx.setLineDash([]);
+    ctx.fillStyle = '#F4EEE5'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `500 ${tag.h * .42}px "Cormorant Garamond", Georgia, serif`; ctx.fillText('Juana Love', 0, -tag.h * .06);
+    ctx.fillStyle = '#E7DACA'; ctx.font = `${tag.h * .27}px Allura, cursive`; ctx.fillText('macrame', tag.w * .16, tag.h * .25);
+    ctx.restore();
+  }
+
+  // Estado de caída de cada hilo y nudo
+  const fallCord = cd => {
+    if (!cd.f) { const mx = (cd.a.x + cd.b.x) / 2, my = (cd.a.y + cd.b.y) / 2; cd.f = { mx, my, ang: Math.atan2(cd.b.y - cd.a.y, cd.b.x - cd.a.x), d: (1 - cd.a.r / rows) * .7 + Math.random() * .35, vx: (Math.random() - .5) * 80, w: (Math.random() - .5) * 6 }; }
+    return cd.f;
+  };
+  const fallKnot = k => { if (!k.f) k.f = { d: (1 - k.r / rows) * .7 + Math.random() * .3, vx: (Math.random() - .5) * 60, w: (Math.random() - .5) * 8 }; return k.f; };
+  const G = H * 2.6;
+
+  function frame(now) {
+    const t = (now - t0) / 1000;
+    ctx.clearRect(0, 0, W, H);
+    if (phase === 'weave') {
+      if (netCache) ctx.drawImage(netCache, 0, 0, W, H);
+      else {
+      ctx.fillStyle = `rgb(${BG})`; ctx.fillRect(0, 0, W, H);
+      strokeCords(cords, cd => { const p = Math.min(1, Math.max(0, (t - cd.born) / .35)); return p <= 0 ? [null] : [cd.a.x, cd.a.y, cd.a.x + (cd.b.x - cd.a.x) * p, cd.a.y + (cd.b.y - cd.a.y) * p]; });
+      for (const k of knots) { const p = Math.min(1, Math.max(0, (t - k.born - .05) / .25)); if (p > 0) drawKnot(k.x, k.y, p < 1 ? .4 + p * .8 - Math.max(0, p - .8) : 1); }
+      if (t > maxBorn + .5) { netCache = document.createElement('canvas'); netCache.width = cv.width; netCache.height = cv.height; netCache.getContext('2d').drawImage(cv, 0, 0); }
+      }
+      const tp = Math.min(1, Math.max(0, (t - 1.1) / .6));
+      if (tp > 0) drawTag(tag.x, tag.y - (1 - tp) * 30, Math.sin(t * 1.6) * .025, tp);
+      if (t > 2) {
+        ctx.fillStyle = `rgba(91,58,41,${.55 + Math.sin(t * 3) * .25})`; ctx.font = '500 12px "DM Sans", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('DESLIZÁ PARA DESTEJER ↓', W / 2, H - 34);
+      }
+      requestAnimationFrame(frame);
+      return;
+    }
+    // Destejido
+    const s = (now - fallStart) / 1000;
+    const bgA = Math.max(0, 1 - s / .55);
+    if (bgA > 0) { ctx.fillStyle = `rgba(${BG},${bgA})`; ctx.fillRect(0, 0, W, H); }
+    const rel = s - .45; // la red queda un instante sobre la foto y después se desata
+    let alive = 0;
+    strokeCords(cords, cd => {
+      const f = fallCord(cd), tt = rel - f.d;
+      if (tt <= 0) { alive++; return [cd.a.x, cd.a.y, cd.b.x, cd.b.y]; }
+      const my = f.my + .5 * G * tt * tt, mx = f.mx + f.vx * tt;
+      if (my - cd.len > H) return [null];
+      alive++;
+      const ang = f.ang + f.w * tt, hx = Math.cos(ang) * cd.len / 2, hy = Math.sin(ang) * cd.len / 2;
+      return [mx - hx, my - hy, mx + hx, my + hy];
+    });
+    for (const k of knots) {
+      const f = fallKnot(k), tt = rel - f.d;
+      const y = tt > 0 ? k.y + .5 * G * tt * tt : k.y;
+      if (y > H + 20) continue;
+      alive++; drawKnot(tt > 0 ? k.x + f.vx * tt : k.x, y, 1, tt > 0 ? f.w * tt : 0);
+    }
+    const tt = s - .25;
+    const ty = tag.y + (tt > 0 ? .5 * G * tt * tt : 0);
+    if (ty - tag.h < H) { alive++; drawTag(tag.x, ty, tt > 0 ? tt * .9 : 0, 1); }
+    if (alive) requestAnimationFrame(frame);
+    else { cv.remove(); root.style.overflow = ''; }
+  }
+  requestAnimationFrame(frame);
+  const fonts = document.fonts ? Promise.all([document.fonts.load('500 40px "Cormorant Garamond"'), document.fonts.load('40px Allura')]) : Promise.resolve();
+  fonts.catch(() => {});
+
+  const go = () => {
+    if (phase !== 'weave') return;
+    phase = 'fall'; fallStart = performance.now();
+    ['wheel', 'touchmove', 'keydown', 'click'].forEach(ev => removeEventListener(ev, go));
+    try { sessionStorage.setItem('jl_intro', '1'); } catch {}
+    const first = document.querySelector('.panel img'); first && first.classList.add('reveal');
+  };
+  ['wheel', 'touchmove', 'keydown', 'click'].forEach(ev => addEventListener(ev, go, { passive: true }));
+  addEventListener('hashchange', () => { if (phase === 'weave') { phase = 'x'; cv.remove(); root.style.overflow = ''; } }, { once: true });
 }
 
 // ---------- Intro de arena: la pantalla arranca cubierta de arena; al deslizar, la arena cae y aparece la primera foto ----------
 function sandIntro() {
-  let seen = false;
-  try { seen = sessionStorage.getItem('jl_sand') === '1'; } catch {}
-  if (seen || matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.sand')) return;
   const W = innerWidth, H = innerHeight;
   const cv = document.createElement('canvas');
   cv.className = 'sand'; cv.width = W; cv.height = H;
@@ -193,7 +339,7 @@ function sandIntro() {
     if (!waiting) return;
     waiting = false;
     ['wheel', 'touchmove', 'keydown', 'click'].forEach(ev => removeEventListener(ev, fall));
-    try { sessionStorage.setItem('jl_sand', '1'); } catch {}
+    try { sessionStorage.setItem('jl_intro', '1'); } catch {}
     const B = W > 900 ? 6 : 5, cols = Math.ceil(W / B), rows = Math.ceil(H / B);
     const g = H * 3.2;
     const n = cols * rows;

@@ -19,7 +19,8 @@
         hero_subtitle: 'Prendas de macramé en colores tierra, anudadas una por una.', whatsapp: '5491100000000', instagram: 'juanalove.macrame', email: 'hola@juanalove.com',
         transfer_alias: 'JUANA.LOVE.MACRAME', transfer_cbu: '0000000000000000000000', transfer_holder: 'Juana Love', transfer_discount: '10', mp_link: '',
         shipping_cost: '6500', free_shipping_from: '120000', pickup_address: 'Retiro a coordinar por WhatsApp',
-        intro_line1: 'Juana Love®',
+        intro_style: 'tejido',
+  intro_line1: 'Juana Love®',
         intro_line2: 'Hecho a mano. Argentina.',
         intro_line3: 'Colección 2026',
         banners: JSON.stringify([

@@ -455,7 +455,11 @@ async function settings() {
           <div class="f-row">${F('shipping_cost', 'Costo de envío a domicilio ($)', '', 'number')}${F('free_shipping_from', 'Envío gratis desde ($)', 'Poné 0 para desactivar', 'number')}</div>
           ${F('pickup_address', 'Info de retiro', 'Ej: Retiro en Palermo, coordinamos por WhatsApp')}
         </div>
-        <div class="card"><h2>Banners del inicio <small>El primero es el que aparece debajo de la arena</small></h2>
+        <div class="card"><h2>Animación de entrada</h2>
+          <div class="f"><select name="intro_style">${[['tejido', 'Tejido: una red de macramé que se desteje al deslizar'], ['arena', 'Arena: la arena cae al deslizar'], ['ninguna', 'Sin animación']].map(([v, l]) => `<option value="${v}" ${s.intro_style === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <div class="hint">Se ve una vez por visita. Para volver a verla, abrí la tienda en una pestaña nueva.</div></div>
+        </div>
+        <div class="card"><h2>Banners del inicio <small>El primero es el que aparece debajo de la animación</small></h2>
           <div id="bannerList"></div>
           <button type="button" class="btn sm" id="addBanner">+ Agregar banner</button>
           <input type="file" id="bannerFile" accept="image/*" hidden>
