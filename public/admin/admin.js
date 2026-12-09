@@ -119,7 +119,7 @@ async function products() {
       : !rows.length ? '<div class="empty">No hay productos con esos filtros.</div>'
       : `<table><thead><tr><th>Producto</th><th>Stock</th><th>Precio</th><th class="hide-m">Categoría</th><th>Visible</th><th></th></tr></thead><tbody>
       ${rows.map(p => `<tr class="click" data-id="${p.id}">
-        <td><div class="pname"><img class="thumb" src="${esc(p.images[0] || '/img/logo.png')}" alt=""><div>${esc(p.name)}${p.featured ? ' <span class="tag neutral">Destacado</span>' : ''}${p.made_to_order ? ' <span class="tag info">Por encargo</span>' : ''}${p.sku ? `<div class="muted" style="font-size:12px">${esc(p.sku)}</div>` : ''}</div></div></td>
+        <td><div class="pname"><img class="thumb" src="${esc(p.images[0] || '/img/logo.png')}" alt=""><div>${esc(p.name)}${p.featured ? ' <span class="tag neutral">Destacado</span>' : ''}${p.mto_mode === 'yes' || (!p.mto_mode && p.made_to_order) ? ' <span class="tag info">Por encargo</span>' : p.mto_mode === 'no' ? ' <span class="tag neutral">No se encarga</span>' : ''}${p.sku ? `<div class="muted" style="font-size:12px">${esc(p.sku)}</div>` : ''}</div></div></td>
         <td class="num">${REGIONS_ON.map(r => { const t = r === 'ar' ? p.total_stock_ar : p.total_stock, sells = Number(r === 'ar' ? p.price_ar : p.price) > 0;
           return `<div>${REGIONS_ON.length > 1 ? `<small class="muted">${RG[r].code}</small> ` : ''}${!sells ? '<span class="muted">—</span>' : t == null ? '<span class="muted">∞</span>' : t === 0 ? '<span class="tag bad">Sin stock</span>' : t}</div>`; }).join('')}</td>
         <td class="num">${REGIONS_ON.map(r => { const pr = r === 'ar' ? p.price_ar : p.price, cp = r === 'ar' ? p.compare_price_ar : p.compare_price;
@@ -167,8 +167,9 @@ function resizeImage(file, max = 1600) {
 async function productForm(id) {
   const isNew = id === 'nuevo';
   setNav('productos', `<a href="#/productos">Productos</a> / ${isNew ? 'Nuevo producto' : 'Editar producto'}`);
-  const [p, cats] = await Promise.all([isNew ? Promise.resolve(null) : api('/api/admin/products/' + id), api('/api/admin/categories')]);
-  const st = p ? JSON.parse(JSON.stringify(p)) : { name: '', description: '', price: '', compare_price: '', price_ar: '', compare_price_ar: '', category_id: '', images: [], variants: [], stock: '', stock_ar: '', colors: [], sku: '', made_to_order: false, mto_days: '', visible: true, featured: false };
+  const [p, cats, cfg] = await Promise.all([isNew ? Promise.resolve(null) : api('/api/admin/products/' + id), api('/api/admin/categories'), api('/api/admin/settings')]);
+  const MTO_GENERAL = cfg.mto_all === '1' ? `se puede encargar, demora ${esc(cfg.mto_days || '—')} + envío` : 'no se encarga (muestra "Sin stock")';
+  const st = p ? JSON.parse(JSON.stringify(p)) : { name: '', description: '', price: '', compare_price: '', price_ar: '', compare_price_ar: '', category_id: '', images: [], variants: [], stock: '', stock_ar: '', colors: [], sku: '', mto_mode: 'default', mto_days: '', visible: true, featured: false };
   let useVariants = st.variants.length > 0;
   const two = REGIONS_ON.length > 1;
   const priceBlock = r => { const pk = r === 'ar' ? 'price_ar' : 'price', ck = r === 'ar' ? 'compare_price_ar' : 'compare_price';
@@ -196,8 +197,10 @@ async function productForm(id) {
         <div class="card"><h2>Talles y stock</h2>
           <div class="check"><div><b>¿Tiene talles o colores?</b><div class="muted" style="font-size:13px">Ej: talles S, M, L · colores Arena, Cacao</div></div><label class="switch"><input type="checkbox" id="useVar" ${useVariants ? 'checked' : ''}><span></span></label></div>
           <div id="stockBox"></div>
-          <div class="check" style="border-top:1px solid var(--line);padding-top:12px;margin-top:12px"><div><b>Se puede encargar</b><div class="muted" style="font-size:13px">Cuando se queda sin stock, la clienta lo puede encargar y se teje a pedido.</div></div><label class="switch"><input type="checkbox" name="made_to_order" id="mtoSw" ${st.made_to_order ? 'checked' : ''}><span></span></label></div>
-          <div class="f" id="mtoDays" style="${st.made_to_order ? '' : 'display:none'}"><label>¿Cuánto tarda en estar listo?</label><input name="mto_days" value="${esc(st.mto_days || '')}" placeholder="Ej: 15 a 20 días"><div class="hint">Se le muestra a la clienta al encargar. Tip: si querés que todo sea por encargo, poné el stock en 0.</div></div>
+          <div class="f" style="border-top:1px solid var(--line);padding-top:12px;margin-top:12px"><label>Cuando no hay stock</label>
+            <select name="mto_mode" id="mtoMode">${[['default', 'Usar la configuración general'], ['yes', 'Se puede encargar'], ['no', 'Mostrar "Sin stock" (no se encarga)']].map(([v, l]) => `<option value="${v}" ${(st.mto_mode || (st.made_to_order ? 'yes' : 'default')) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+            <div class="hint">La configuración general (Configuración → General) hoy dice: <b>${MTO_GENERAL}</b>.</div></div>
+          <div class="f" id="mtoDays" style="${(st.mto_mode || (st.made_to_order ? 'yes' : 'default')) === 'yes' ? '' : 'display:none'}"><label>Demora de este producto</label><input name="mto_days" value="${esc(st.mto_days || '')}" placeholder="Vacío = la demora general"><div class="hint">Ej: 15 a 20 días. Después se suma el envío.</div></div>
           <div class="f" style="margin-top:12px"><label>SKU (código interno)</label><input name="sku" value="${esc(st.sku)}" placeholder="Opcional"></div>
         </div>
       </div>
@@ -300,7 +303,7 @@ async function productForm(id) {
     drawTable();
   };
   $('#useVar').onchange = e => { useVariants = e.target.checked; drawStock(); };
-  $('#mtoSw').onchange = e => { $('#mtoDays').style.display = e.target.checked ? '' : 'none'; };
+  $('#mtoMode').onchange = e => { $('#mtoDays').style.display = e.target.value === 'yes' ? '' : 'none'; };
   drawStock();
 
   $('#pf').onsubmit = async e => {
@@ -314,7 +317,7 @@ async function productForm(id) {
       if (cp && Number(cp) <= Number(pr)) { toast(`El precio anterior (${RG[r].name}) tiene que ser mayor al precio`); return; } }
     const body = {
       name: f.name.value, description: f.description.value, price: val('price'), compare_price: val('compare_price'), price_ar: val('price_ar'), compare_price_ar: val('compare_price_ar'),
-      category_id: f.category_id.value, sku: f.sku.value, visible: f.visible.checked, featured: f.featured.checked, made_to_order: f.made_to_order.checked, mto_days: f.mto_days.value,
+      category_id: f.category_id.value, sku: f.sku.value, visible: f.visible.checked, featured: f.featured.checked, mto_mode: f.mto_mode.value, mto_days: f.mto_days.value,
       images: st.images, variants: useVariants ? st.variants : [], colors: useVariants ? st.colors.filter(c => c.name.trim()) : [], stock: useVariants ? null : st.stock, stock_ar: useVariants ? null : st.stock_ar,
     };
     $('#saveBtn').disabled = true;
@@ -517,6 +520,10 @@ async function settings() {
           ${SW('region_ar', 'Vender en Argentina', 'Precios en pesos, envíos a todo el país.')}
           ${SW('region_eu', 'Vender en Europa', 'Precios en euros, envíos en España.')}
           <div class="hint" style="margin-top:10px">Si dejás una sola región activa, la tienda no pregunta y entra directo. Para compartir el link de una región: agregá <b>?r=ar</b> o <b>?r=eu</b> al final del link.</div>
+        </div>
+        <div class="card"><h2>Productos sin stock</h2>
+          ${SW('mto_all', 'Se pueden encargar', 'Cuando un producto (o una talla/color) se queda sin stock, la clienta lo puede encargar y se teje a pedido.')}
+          ${F('mto_days', 'Demora hasta tenerlo listo', 'Ej: 10 días. A la clienta le aparece "Demora aprox. 10 días en estar lista y después se envía". Cada producto puede tener su propia demora.')}
         </div>
         <div class="card"><h2>Animación de entrada</h2>
           <div class="f"><select name="intro_style">${[['tejido', 'Tejido: una red de macramé que se desteje al deslizar'], ['arena', 'Arena: la arena cae al deslizar'], ['ninguna', 'Sin animación']].map(([v, l]) => `<option value="${v}" ${s.intro_style === v ? 'selected' : ''}>${l}</option>`).join('')}</select>

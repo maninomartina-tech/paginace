@@ -29,7 +29,7 @@ function saveCart() { localStorage.setItem('jl_cart', JSON.stringify(cart)); ren
 const stockFor = (p, variant) => { const v = p.variants.find(x => x.name === variant); return p.variants.length ? (v ? v.stock : 0) : p.stock; };
 // Por encargo: el producto se puede encargar y lo pedido supera el stock
 const isMto = (p, stock, qty = 1) => !!p.made_to_order && stock != null && qty > stock;
-const mtoText = d => T(`Por encargo · se teje para vos${d ? ', demora ' + d : ''}`, `Por encargo · se teje para ti${d ? ', tarda ' + d : ''}`);
+const mtoText = d => T(`Por encargo · se teje para vos${d ? ', lista en ' + d + ' + envío' : ''}`, `Por encargo · se teje para ti${d ? ', lista en ' + d + ' + envío' : ''}`);
 const vLabel = v => (v && v.color && v.size ? 'Color / talla' : v && v.color ? 'Color' : 'Talla');
 function addToCart(p, variant, qty = 1) {
   if (p.variants.length && !variant) return toast(T('Elegí una talla', 'Elige una talla'));
@@ -536,7 +536,7 @@ async function product(slug) {
     $('#buy').innerHTML = `<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
         <div class="qty"><button id="qm" aria-label="Restar">−</button><span id="qv">${qty}</span><button id="qp" aria-label="Sumar">+</button></div>
         <span class="muted">${!m && !mto && st != null && st <= 3 && st > 0 ? `¡Quedan ${st}!` : ''}</span></div>
-      ${mto ? `<div class="mto-box"><b>Por encargo</b>${st > 0 ? T(` Hay ${st} en stock; el resto se teje para vos.`, ` Hay ${st} en stock; el resto se teje para ti.`) : T(' Esta pieza se teje a mano cuando la pedís.', ' Esta pieza se teje a mano cuando la pides.')}${p.mto_days ? ` ${T('Demora', 'Tarda')} aprox. <b>${esc(p.mto_days)}</b> y después se envía.` : ''}</div>` : ''}
+      ${mto ? `<div class="mto-box"><b>Por encargo</b>${st > 0 ? T(` Hay ${st} en stock; el resto se teje para vos.`, ` Hay ${st} en stock; el resto se teje para ti.`) : T(' Esta pieza se teje a mano cuando la pedís.', ' Esta pieza se teje a mano cuando la pides.')}${p.mto_days ? ` ${T('Demora', 'Tarda')} aprox. <b>${esc(p.mto_days)}</b> en estar lista y después se envía (${esc(s.shipping_days)}).` : ''}</div>` : ''}
       <button class="btn block" id="addBtn">${m ? (m === 'color' ? T('Elegí un color', 'Elige un color') : T('Elegí una talla', 'Elige una talla')) : mto ? 'Encargar' : 'Agregar al carrito'}</button>`;
     const maxQ = () => (m || p.made_to_order || st == null ? 20 : st);
     $('#qm').onclick = () => { qty = Math.max(1, qty - 1); drawBuy(); };
@@ -683,7 +683,7 @@ function thanks() {
     <p class="muted">Pedido #${o.number}</p>
     <h1>¡Gracias, ${esc(String(o.name).split(' ')[0])}!</h1>
     <p style="margin-top:16px">${T('Recibimos tu pedido y reservamos tus productos.', 'Hemos recibido tu pedido y reservado tus productos.')}</p>
-    ${(o.items || []).some(i => i.made_to_order) ? `<div class="box mto-box" style="text-align:left"><b>Tu pedido incluye piezas por encargo.</b> ${T('Las empezamos a tejer cuando se acredita el pago', 'Las empezamos a tejer cuando se confirma el pago')}${[...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].length ? ` y están listas en aprox. ${esc([...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].join(' / '))}` : ''}. ${T('Te avisamos cuando salgan.', 'Te avisamos cuando salgan.')}</div>` : ''}
+    ${(o.items || []).some(i => i.made_to_order) ? `<div class="box mto-box" style="text-align:left"><b>Tu pedido incluye piezas por encargo.</b> ${T('Las empezamos a tejer cuando se acredita el pago', 'Las empezamos a tejer cuando se confirma el pago')}${[...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].length ? ` y están listas en aprox. ${esc([...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].join(' / '))}` : ''}; después se envían (${esc(STORE.settings.shipping_days)}). ${T('Te avisamos cuando salgan.', 'Te avisamos cuando salgan.')}</div>` : ''}
     <div class="box">${box}</div>
     <a class="btn ${p.method === 'paypal' && !paid ? 'ghost' : ''}" target="_blank" rel="noopener" href="https://wa.me/${esc(o.whatsapp)}?text=${encodeURIComponent(msg)}">Escribir por WhatsApp</a>
     <p style="margin-top:20px"><a href="#/tienda" style="text-decoration:underline">Seguir comprando</a></p></div>`;
