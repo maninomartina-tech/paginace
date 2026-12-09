@@ -578,7 +578,7 @@ async function settings() {
           <div class="hint"><a href="#/giftcards" style="text-decoration:underline">Ver las gift cards vendidas y sus saldos</a></div>
         </div>
         <div class="card"><h2>Animación de entrada</h2>
-          <div class="f"><select name="intro_style">${[['arena', 'Arena: la arena cae al deslizar'], ['tejido', 'Tejido: una red de macramé que se desteje al deslizar'], ['ninguna', 'Sin animación']].map(([v, l]) => `<option value="${v}" ${s.intro_style === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <div class="f"><select name="intro_style">${[['palabras', 'Palabras: "Tejemos" + palabras que pasan sobre fondo chocolate'], ['arena', 'Arena: la arena cae al deslizar'], ['tejido', 'Tejido: una red de macramé que se desteje al deslizar'], ['ninguna', 'Sin animación']].map(([v, l]) => `<option value="${v}" ${s.intro_style === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <div class="hint">Se ve una vez por visita. Para volver a verla, abrí la tienda en una pestaña nueva.</div></div>
         </div>
         <div class="card"><h2>Banners del inicio <small>El primero es el que aparece debajo de la animación</small></h2>

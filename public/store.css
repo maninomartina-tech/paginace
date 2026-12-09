@@ -360,3 +360,33 @@ body.home .header.clear .logo-script { color: #fff; }
 body.home .header.clear .region-btn .rb-code { border-color: rgba(255,255,255,.8); }
 body.home .header.clear .cart-ico b { background: #fff; color: var(--tinta); }
 body.home .header.clear .searchbar { color: var(--tinta); }
+
+/* ---------- Intro de palabras (fondo chocolate) ---------- */
+.wintro { position: fixed; inset: 0; z-index: 100; background: radial-gradient(120% 90% at 50% 40%, #4a2c1d 0%, #34201a 55%, #26170f 100%); color: var(--crema); display: grid; place-items: center; cursor: pointer; touch-action: none; transition: transform 1.15s cubic-bezier(.76,0,.24,1); }
+.wintro::before { content: ''; position: absolute; inset: 0; opacity: .07; pointer-events: none;
+  background: repeating-linear-gradient(45deg, transparent 0 22px, #F4EEE5 22px 23px), repeating-linear-gradient(-45deg, transparent 0 22px, #F4EEE5 22px 23px); }
+.wi-row { display: flex; align-items: center; gap: 22px; opacity: 0; transform: translateY(14px); transition: opacity .9s ease .15s, transform .9s cubic-bezier(.2,.7,.2,1) .15s; }
+.wintro.in .wi-row { opacity: 1; transform: none; }
+.wi-lead { font-family: var(--serif); font-size: clamp(44px, 6vw, 84px); font-weight: 500; letter-spacing: -.01em; line-height: 1; }
+.wi-win { --lh: clamp(26px, 2.6vw, 36px); height: calc(var(--lh) * 3); overflow: hidden; position: relative; display: block; min-width: 210px;
+  -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
+.wi-list { display: flex; flex-direction: column; padding-top: var(--lh); transition: transform .6s cubic-bezier(.65,0,.35,1); }
+.wi-list span { height: var(--lh); line-height: var(--lh); font-size: clamp(17px, 1.55vw, 22px); color: rgba(244,238,229,.18); white-space: nowrap; transition: color .6s; }
+.wi-list span.near { color: rgba(244,238,229,.38); }
+.wi-list span.on { color: var(--crema); }
+.wi-foot { position: absolute; left: 32px; right: 32px; bottom: 30px; display: flex; justify-content: space-between; align-items: flex-end; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: rgba(244,238,229,.6); opacity: 0; transition: opacity .9s ease .6s; }
+.wintro.in .wi-foot { opacity: 1; }
+.wi-brand { font-family: var(--serif); font-size: 22px; letter-spacing: 0; text-transform: none; color: rgba(244,238,229,.85); display: flex; flex-direction: column; line-height: 1; }
+.wi-brand i { font-family: var(--script); font-style: normal; font-size: 16px; margin: -3px 0 0 50px; color: var(--camel); }
+.wi-hint b { display: inline-block; font-weight: 400; animation: wiBob 1.6s ease-in-out infinite; }
+@keyframes wiBob { 50% { transform: translateY(4px); } }
+.wi-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(244,238,229,.08); }
+.wi-bar i { display: block; height: 100%; background: var(--camel); transform: scaleX(0); transform-origin: left; transition: transform .6s cubic-bezier(.65,0,.35,1); }
+.wintro.out { transform: translateY(-100%); }
+.wintro.out .wi-row, .wintro.out .wi-foot { opacity: 0; transition: opacity .35s; }
+@media (max-width: 600px) {
+  .wi-row { flex-direction: column; gap: 10px; text-align: center; }
+  .wi-win { min-width: 0; width: 80vw; --lh: 30px; }
+  .wi-list span { text-align: center; font-size: 19px; }
+  .wi-foot { left: 18px; right: 18px; bottom: 22px; }
+}

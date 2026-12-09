@@ -157,14 +157,68 @@ function home() {
       <div><b>Hecho a mano</b>Piezas únicas, tejidas nudo a nudo</div>
     </section>`;
   headerClear();
-  introAnim(s.intro_style || 'arena');
+  introAnim(s.intro_style || 'palabras');
 }
 
 function introAnim(style) {
   let seen = false;
   try { seen = sessionStorage.getItem('jl_intro') === '1'; } catch {}
-  if (seen || style === 'ninguna' || matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.sand')) return;
-  (style === 'arena' ? sandIntro : weaveIntro)();
+  if (seen || style === 'ninguna' || matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.sand, .wintro')) return;
+  ({ arena: sandIntro, tejido: weaveIntro }[style] || wordsIntro)();
+}
+
+// ---------- Intro de palabras: fondo chocolate, "Tejemos" fijo y las palabras pasan como un carrusel.
+// Al deslizar avanzan las palabras; cuando terminan (o con un clic), el telón sube y aparece la primera foto.
+function wordsIntro() {
+  const words = ['nudo a nudo', 'a mano', 'hilos naturales', 'colores tierra', 'piezas únicas', 'historias', T('para vos', 'para ti')];
+  const el = document.createElement('div');
+  el.className = 'wintro'; el.setAttribute('role', 'button'); el.setAttribute('aria-label', T('Tocá para entrar', 'Toca para entrar'));
+  el.innerHTML = `<div class="wi-row"><span class="wi-lead">Tejemos</span><span class="wi-win"><span class="wi-list">${words.map(w => `<span>${esc(w)}</span>`).join('')}</span></span></div>
+    <div class="wi-foot"><span class="wi-brand">Juana Love<i>macrame</i></span><span class="wi-hint">${T('Deslizá', 'Desliza')} <b>↓</b></span></div>
+    <div class="wi-bar"><i></i></div>`;
+  document.body.appendChild(el);
+  const root = document.documentElement; root.style.overflow = 'hidden';
+  const list = el.querySelector('.wi-list'), items = [...list.children], bar = el.querySelector('.wi-bar i');
+  let idx = 0, steps = 0, last = 0, done = false;
+  const show = () => {
+    const h = items[0].offsetHeight;
+    list.style.transform = `translateY(${-idx * h}px)`;
+    items.forEach((w, i) => w.className = i === idx ? 'on' : Math.abs(i - idx) === 1 ? 'near' : '');
+    bar.style.transform = `scaleX(${Math.min(1, steps / (words.length - 1))})`;
+  };
+  const next = user => {
+    if (done || document.querySelector('.regionpick')) return;
+    if (user) { const t = performance.now(); if (t - last < 230) return; last = t; steps++; }
+    if (idx >= words.length - 1) { if (user) return lift(); idx = -1; } // en automático vuelve a empezar
+    idx++; show();
+    if (user && steps >= words.length - 1) setTimeout(lift, 650);
+  };
+  const auto = setInterval(() => next(false), 1700);
+  let ty = null;
+  const onWheel = e => { if (Math.abs(e.deltaY) > 4) next(true); };
+  const onTouchStart = e => { ty = e.touches[0].clientY; };
+  const onTouchMove = e => { if (ty != null && Math.abs(e.touches[0].clientY - ty) > 30) { ty = e.touches[0].clientY; next(true); } };
+  const onKey = e => { if (['ArrowDown', 'PageDown', ' ', 'Enter'].includes(e.key)) lift(); };
+  const cleanup = () => {
+    clearInterval(auto);
+    removeEventListener('wheel', onWheel); removeEventListener('touchstart', onTouchStart); removeEventListener('touchmove', onTouchMove); removeEventListener('keydown', onKey);
+  };
+  function lift() {
+    if (done || document.querySelector('.regionpick')) return;
+    done = true; cleanup();
+    try { sessionStorage.setItem('jl_intro', '1'); } catch {}
+    el.classList.add('out');
+    const first = document.querySelector('.panel img'); first && first.classList.add('reveal');
+    setTimeout(() => { el.remove(); root.style.overflow = ''; }, 1300);
+  }
+  addEventListener('wheel', onWheel, { passive: true });
+  addEventListener('touchstart', onTouchStart, { passive: true });
+  addEventListener('touchmove', onTouchMove, { passive: true });
+  addEventListener('keydown', onKey);
+  el.addEventListener('click', lift);
+  addEventListener('hashchange', () => { if (!done) { done = true; cleanup(); el.remove(); root.style.overflow = ''; } }, { once: true });
+  requestAnimationFrame(() => { el.classList.add('in'); show(); });
+  document.fonts && document.fonts.ready.then(show);
 }
 
 // ---------- Intro de tejido: una red de macramé se teje nudo a nudo; al deslizar, se desteje y los hilos caen ----------
