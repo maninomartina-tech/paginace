@@ -157,12 +157,13 @@ function home() {
       <div><b>Hecho a mano</b>Piezas únicas, tejidas nudo a nudo</div>
     </section>`;
   headerClear();
-  introAnim(s.intro_style || 'palabras');
+  introAnim(s.intro_style || 'ninguna');
 }
 
 function introAnim(style) {
   let seen = false;
   try { seen = sessionStorage.getItem('jl_intro') === '1'; } catch {}
+  if (!seen && style === 'ninguna') { const f = document.querySelector('.panel img'); f && f.classList.add('reveal'); try { sessionStorage.setItem('jl_intro', '1'); } catch {} } // sin entrada: la foto aparece con un zoom suave
   if (seen || style === 'ninguna' || matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.sand, .wintro')) return;
   ({ arena: sandIntro, tejido: weaveIntro }[style] || wordsIntro)();
 }
