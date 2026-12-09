@@ -1,0 +1,21 @@
+#!/bin/bash
+# Genera la versión demo (sin servidor) a partir de public/. Uso: bash demo/build.sh
+set -e
+cd "$(dirname "$0")/.."
+O=demo/site; rm -rf $O; mkdir -p $O/img
+cp public/img/* $O/img/
+cp demo/mock-api.js $O/
+BAR='<div style="background:#2B2019;color:#F4EEE5;font:12px DM Sans,Inter,sans-serif;text-align:center;padding:7px 10px">DEMO · los datos quedan solo en tu navegador · <a href="index.html" style="color:#E7DACA;text-decoration:underline">Tienda</a> · <a href="admin.html" style="color:#E7DACA;text-decoration:underline">Panel (contraseña: juana2026)</a> · <a href="#" onclick="resetDemo();return false" style="color:#E7DACA;text-decoration:underline">Reiniciar demo</a></div>'
+# Tienda
+sed -e 's|href="/store.css"|href="store.css"|; s|src="/store.js"|src="store.js"|; s|href="/img/|href="img/|g' \
+    -e 's|<title>Juana Love Macramé</title>|<title>Juana Love Macramé</title>\n<meta name="claude:search" content="Demo de tienda online de prendas de macramé tejidas a mano en colores tierra, con catálogo, carrito lateral y checkout. Incluye un panel de administración tipo Tiendanube para cargar productos y gestionar ventas.">|' \
+    -e "s|<body>|<body>\n$BAR|" -e 's|<script src="store.js"></script>|<script src="mock-api.js"></script>\n<script src="store.js"></script>|' public/index.html > $O/index.html
+sed -e "s|'/img/|'img/|g" public/store.js > $O/store.js
+cp public/store.css $O/store.css
+# Panel
+sed -e 's|href="/admin/admin.css"|href="admin.css"|; s|src="/admin/admin.js"|src="mock-api.js"></script><script src="admin.js"|; s|href="/img/|href="img/|g; s|href="/" target|href="index.html" target|g' \
+    -e 's|<title>Administrador · Juana Love</title>|<title>Administrador · Juana Love</title>\n<meta name="claude:search" content="Panel de administración de una tienda de macramé, estilo Tiendanube: inicio con ventas, productos con fotos y talles, inventario, categorías, ventas, clientes y configuración de pagos y envíos.">|' \
+    -e "s|<body>|<body>\n$BAR|" public/admin/index.html > $O/admin.html
+sed -e "s|'/img/logo.png'|'img/logo.png'|g; s|href=\"/#/producto/|href=\"index.html#/producto/|g; s|max = 1600|max = 1000|" public/admin/admin.js > $O/admin.js
+sed -e 's|min-height: 100vh|min-height: calc(100vh - 30px)|g' public/admin/admin.css > $O/admin.css
+echo ok
