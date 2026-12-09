@@ -41,7 +41,7 @@ function renderCart() {
   $('#cartCount').textContent = cart.reduce((a, i) => a + i.qty, 0);
   const s = STORE.settings;
   if (!cart.length) {
-    $('#cartItems').innerHTML = `<div class="empty">Tu bolsa está vacía.</div>`;
+    $('#cartItems').innerHTML = `<div class="empty">Tu carrito está vacío.</div>`;
     $('#cartFoot').innerHTML = `<a href="#/tienda" class="btn block" onclick="closeCart()">Ver la tienda</a>`;
     return;
   }
@@ -452,7 +452,7 @@ async function product(slug) {
         <div class="desc">${esc(p.description)}</div>
         ${p.variants.length ? `<div class="sizes-label">Talla</div><div class="sizes">${p.variants.map(v => `<button class="size ${v.name === variant ? 'active' : ''}" data-v="${esc(v.name)}" ${v.stock === 0 ? 'disabled' : ''}>${esc(v.name)}</button>`).join('')}</div>` : ''}
         ${p.available ? `<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><div class="qty"><button id="qm">−</button><span id="qv">1</span><button id="qp">+</button></div><span class="muted" id="stockMsg"></span></div>
-          <button class="btn block" id="addBtn">Añadir a la bolsa</button>`
+          <button class="btn block" id="addBtn">Agregar al carrito</button>`
           : `<button class="btn block" disabled>Sin stock</button>`}
         <a class="btn ghost block" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}?text=${encodeURIComponent('¡Hola! Quiero consultar por ' + p.name)}">Consultar por WhatsApp</a>
         <div class="pmeta">
@@ -497,7 +497,7 @@ const payHint = m => ({
 
 function checkout() {
   const s = STORE.settings, pays = STORE.payments || [];
-  if (!cart.length) { app.innerHTML = `<div class="done"><h1>Tu bolsa está vacía</h1><p style="margin:20px 0">Añade algo bonito antes de finalizar.</p><a class="btn" href="#/tienda">Ir a la tienda</a></div>`; return; }
+  if (!cart.length) { app.innerHTML = `<div class="done"><h1>Tu carrito está vacío</h1><p style="margin:20px 0">${T("Agregá algo lindo antes de finalizar.", "Añade algo bonito antes de finalizar.")}</p><a class="btn" href="#/tienda">Ir a la tienda</a></div>`; return; }
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('jl_customer') || '{}'); } catch {}
   let ship = saved.shipping_method === 'recogida' ? 'recogida' : 'envio';
@@ -707,7 +707,7 @@ function legalNotice() {
 }
 function privacy() {
   const d = legalData();
-  const cookies = `<h3>Cookies</h3><p>Esta web solo guarda en tu navegador la bolsa de compra, la región elegida y tus datos del último pedido para no pedírtelos otra vez. No usamos cookies de publicidad ni de análisis.</p>`;
+  const cookies = `<h3>Cookies</h3><p>Esta web solo guarda en tu navegador el carrito de compra, la región elegida y tus datos del último pedido para no pedírtelos otra vez. No usamos cookies de publicidad ni de análisis.</p>`;
   app.innerHTML = T(`<div class="page legal"><h1>Privacidad</h1>
     <h3>Responsable</h3><p>${d.holder} · CUIT ${d.nif} · ${d.address} · ${d.email}</p>
     <h3>Qué datos usamos y para qué</h3><p>Los datos que nos das al comprar (nombre, email, teléfono, dirección y, si lo indicás, DNI) se usan solo para gestionar tu pedido, el envío, el cobro y la atención posventa.</p>
@@ -838,7 +838,7 @@ function applyRegion(r) {
   document.documentElement.lang = R.locale || 'es';
   try { MONEY = new Intl.NumberFormat(R.locale || 'es-ES', { style: 'currency', currency: R.currency || 'EUR' }); } catch {}
   PRODUCTS = localize(RAW_PRODUCTS);
-  // la bolsa es de una sola región (los precios cambian)
+  // el carrito es de una sola región (los precios cambian)
   let cartRegion = null; try { cartRegion = localStorage.getItem('jl_cart_region'); } catch {}
   if (cartRegion && cartRegion !== r) cart = [];
   try { localStorage.setItem('jl_cart_region', r); } catch {}
