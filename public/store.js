@@ -146,7 +146,7 @@ function home() {
       <div><b>Paga como prefieras</b>${(STORE.payments || []).map(m => PAY_LABEL[m]).join(' · ')}</div>
       <div><b>Hecho a mano</b>Piezas únicas, tejidas nudo a nudo</div>
     </section>`;
-  introAnim(s.intro_style || 'tejido');
+  introAnim(s.intro_style || 'arena');
 }
 
 function introAnim(style) {

@@ -523,10 +523,10 @@ async function settings() {
         </div>
         <div class="card"><h2>Productos sin stock</h2>
           ${SW('mto_all', 'Se pueden encargar', 'Cuando un producto (o una talla/color) se queda sin stock, la clienta lo puede encargar y se teje a pedido.')}
-          ${F('mto_days', 'Demora hasta tenerlo listo', 'Ej: 10 días. A la clienta le aparece "Demora aprox. 10 días en estar lista y después se envía". Cada producto puede tener su propia demora.')}
+          ${F('mto_days', 'Demora hasta tenerlo listo', 'Ej: 10 a 15 días. A la clienta le aparece "Demora aprox. 10 a 15 días en estar lista y después se envía". Cada producto puede tener su propia demora.')}
         </div>
         <div class="card"><h2>Animación de entrada</h2>
-          <div class="f"><select name="intro_style">${[['tejido', 'Tejido: una red de macramé que se desteje al deslizar'], ['arena', 'Arena: la arena cae al deslizar'], ['ninguna', 'Sin animación']].map(([v, l]) => `<option value="${v}" ${s.intro_style === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <div class="f"><select name="intro_style">${[['arena', 'Arena: la arena cae al deslizar'], ['tejido', 'Tejido: una red de macramé que se desteje al deslizar'], ['ninguna', 'Sin animación']].map(([v, l]) => `<option value="${v}" ${s.intro_style === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <div class="hint">Se ve una vez por visita. Para volver a verla, abrí la tienda en una pestaña nueva.</div></div>
         </div>
         <div class="card"><h2>Banners del inicio <small>El primero es el que aparece debajo de la animación</small></h2>
