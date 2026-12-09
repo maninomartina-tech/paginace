@@ -18,4 +18,9 @@ sed -e 's|href="/admin/admin.css"|href="admin.css"|; s|src="/admin/admin.js"|src
     -e "s|<body>|<body>\n$BAR|" public/admin/index.html > $O/admin.html
 sed -e "s|'/img/logo.png'|'img/logo.png'|g; s|href=\"/#/producto/|href=\"index.html#/producto/|g; s|max = 1600|max = 1000|" public/admin/admin.js > $O/admin.js
 sed -e 's|min-height: 100vh|min-height: calc(100vh - 30px)|g' public/admin/admin.css > $O/admin.css
+python3 - <<PY
+p="$O/index.html"; s=open(p).read()
+btn='<a href="admin.html" style="position:fixed;left:16px;bottom:16px;z-index:80;background:#5B3A29;color:#fff;font:600 14px DM Sans,sans-serif;padding:12px 18px;border-radius:999px;box-shadow:0 6px 20px rgba(0,0,0,.25);text-decoration:none">Abrir panel de administración →</a>'
+open(p,"w").write(s.replace("</body>", btn+"\n</body>"))
+PY
 echo ok
