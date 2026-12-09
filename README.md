@@ -1,10 +1,12 @@
 # Juana Love Macramé — tienda online + panel
 
-Tienda para España (precios en euros) con panel de administración tipo Tiendanube.
+Tienda con dos regiones y panel de administración tipo Tiendanube.
 
 - **Tienda:** `/` · **Panel:** `/admin`
-- **Pagos:** PayPal (se confirma solo), Bizum, transferencia (IBAN) y efectivo al recoger.
-- **Entrega:** envío dentro de España o recogida en persona.
+- **Al entrar, la clienta elige Argentina o Europa.** Cada región tiene sus propios precios, stock, medios de pago, envíos y textos legales. Links directos: `/?r=ar` y `/?r=eu`.
+- **Argentina (pesos):** Mercado Pago (con link de pago), transferencia (alias/CBU) y efectivo al retirar. Envíos a todo el país. Botón de arrepentimiento.
+- **Europa (euros):** PayPal (se confirma solo), Bizum, transferencia (IBAN) y efectivo al recoger. Envíos en España.
+- Las regiones se activan o desactivan en Configuración → General. Con una sola activa, la tienda no pregunta.
 - **Hosting gratis en Netlify:** la página, el panel, los datos y las fotos quedan en Netlify (Functions + Blobs). No hace falta otra base de datos.
 
 ## Publicar en Netlify (gratis)
@@ -22,12 +24,10 @@ Tienda para España (precios en euros) con panel de administración tipo Tiendan
    | `PAYPAL_ENV` | `sandbox` para pruebas, `live` para cobrar de verdad. |
 
 4. **Deploy.** El link queda tipo `https://juanalove.netlify.app` (el nombre se cambia en *Site configuration → Change site name*).
-5. Entrar a `/admin` con la contraseña y completar **Configuración**:
-   - Datos de pago: teléfono de Bizum, IBAN y titular.
-   - Envíos: costo, monto para envío gratis, dirección de recogida.
-   - **Datos legales** (nombre, NIF/NIE, dirección). Los exige la ley española (LSSI) y salen en Aviso legal y Privacidad.
-   - WhatsApp, email e Instagram.
-6. Reemplazar los productos y las fotos de ejemplo por los reales.
+5. Entrar a `/admin` con la contraseña y completar **Configuración** (pestañas General, Europa y Argentina):
+   - Europa: teléfono de Bizum, IBAN, envíos, WhatsApp y **datos legales** (nombre, NIF/NIE, dirección; los exige la LSSI).
+   - Argentina: link de pago de Mercado Pago, alias/CBU, envíos, WhatsApp y **datos del vendedor** (nombre, CUIT, domicilio; los pide la Ley 24.240).
+6. Reemplazar los productos y las fotos de ejemplo por los reales. Cada producto lleva un precio por región (vacío = no se vende en esa región) y stock separado por región.
 
 Las variables de entorno se cambian después en Netlify, y para que se apliquen hay que volver a publicar: **Deploys → Trigger deploy**.
 

@@ -250,3 +250,29 @@ input, select, textarea { font: inherit; color: inherit; }
 .terms a, .legal-links a { text-decoration: underline; text-underline-offset: 2px; }
 .legal p { margin-bottom: 8px; }
 .blank { background: #f3dcd2; color: #7a2e17; padding: 0 4px; }
+
+/* ---------- Elegir región (Argentina / Europa) ---------- */
+.region-btn { display: inline-flex; align-items: center; gap: 6px; }
+.region-btn:empty { display: none; }
+.region-btn .rb-code { font-size: 10px; letter-spacing: .1em; border: 1px solid currentColor; border-radius: 999px; padding: 2px 7px; }
+.regionpick { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; padding: 20px; background: rgba(43,32,25,.42); backdrop-filter: blur(3px); animation: rp-in .45s ease both; }
+.regionpick.out { animation: rp-out .4s ease forwards; }
+.regionpick .rp-card { width: min(460px, 100%); background: var(--crema); color: var(--tinta); border-radius: 4px; padding: 34px 28px 26px; text-align: center; box-shadow: 0 30px 80px rgba(43,32,25,.35); animation: rp-up .55s cubic-bezier(.2,.8,.2,1) both .05s; }
+.regionpick .rp-logo { font-family: var(--serif); font-size: 34px; line-height: 1; color: var(--cacao); }
+.regionpick .rp-logo span { display: block; font-family: var(--script); font-size: 26px; color: var(--terracota); margin-top: -2px; }
+.regionpick h2 { font-family: var(--serif); font-weight: 500; font-size: 24px; margin: 22px 0 6px; }
+.regionpick p.rp-sub { color: var(--gris); font-size: 14px; margin-bottom: 20px; }
+.regionpick .rp-opts { display: grid; gap: 10px; }
+.regionpick button.rp-opt { display: grid; grid-template-columns: 46px 1fr auto; align-items: center; gap: 14px; text-align: left; width: 100%; padding: 14px 16px; border: 1px solid var(--lino); border-radius: 4px; background: #fff; cursor: pointer; font: inherit; color: inherit; transition: border-color .2s, transform .2s, background .2s; }
+.regionpick button.rp-opt:hover, .regionpick button.rp-opt:focus-visible { border-color: var(--cacao); transform: translateY(-1px); outline: none; }
+.regionpick button.rp-opt.suggested { border-color: var(--camel); background: #FBF7F1; }
+.regionpick .rp-code { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: var(--cacao); color: var(--crema); font-size: 13px; letter-spacing: .08em; font-weight: 600; }
+.regionpick .rp-opt:nth-child(2) .rp-code { background: var(--terracota); }
+.regionpick .rp-opt b { display: block; font-size: 16px; font-weight: 600; }
+.regionpick .rp-opt small { display: block; color: var(--gris); font-size: 13px; margin-top: 2px; }
+.regionpick .rp-arrow { font-size: 18px; color: var(--camel); }
+.regionpick .rp-note { font-size: 12px; color: var(--gris); margin-top: 16px; }
+@keyframes rp-in { from { opacity: 0; } }
+@keyframes rp-out { to { opacity: 0; visibility: hidden; } }
+@keyframes rp-up { from { opacity: 0; transform: translateY(18px) scale(.98); } }
+@media (prefers-reduced-motion: reduce) { .regionpick, .regionpick .rp-card { animation: none; } }

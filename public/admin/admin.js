@@ -2,14 +2,15 @@
 const $ = s => document.querySelector(s);
 const view = $('#view');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let MONEY = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
-const money = n => { const v = Math.round((Number(n) || 0) * 100) / 100; return MONEY.format(v).replace(/[.,]00(?=\D*$)/, ''); };
-let CUR_SYMBOL = '€';
-function setCurrency(cur, loc) {
-  try { MONEY = new Intl.NumberFormat(loc || 'es-ES', { style: 'currency', currency: cur || 'EUR' }); CUR_SYMBOL = (MONEY.formatToParts(0).find(p => p.type === 'currency') || {}).value || cur; } catch {}
-}
+// Dos regiones: Europa (euros) y Argentina (pesos)
+const FMT = { EUR: new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }), ARS: new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS' }) };
+const money = (n, cur = 'EUR') => { const v = Math.round((Number(n) || 0) * 100) / 100; return (FMT[cur] || FMT.EUR).format(v).replace(/[.,]00(?=\D*$)/, ''); };
+const RG = { eu: { name: 'Europa', code: 'EU', cur: 'EUR', sym: '€' }, ar: { name: 'Argentina', code: 'AR', cur: 'ARS', sym: '$' } };
+let REGIONS_ON = ['eu', 'ar'];
+const rtag = r => `<span class="tag ${r === 'ar' ? 'info' : 'neutral'}" title="${RG[r || 'eu'].name}">${RG[r || 'eu'].code}</span>`;
 let TZ = 'Europe/Madrid';
-const fdate = s => { if (!s) return ''; const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z'); if (isNaN(d)) return ''; return d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', timeZone: TZ }) + ' ' + d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: TZ }); };
+// Fecha en la hora del país de la venta (Madrid o Buenos Aires)
+const fdate = (s, region) => { if (!s) return ''; const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z'); if (isNaN(d)) return ''; const timeZone = region ? (region === 'ar' ? 'America/Argentina/Buenos_Aires' : 'Europe/Madrid') : TZ; return d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', timeZone }) + ' ' + d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone }); };
 let CATS = [];
 
 async function api(url, opts = {}) {
@@ -32,7 +33,7 @@ function confirmBox(title, text, okLabel = 'Confirmar', danger = false) {
 
 const PAY = { pendiente: ['Pago pendiente', 'warn'], pagado: ['Pagado', 'ok'], reembolsado: ['Reembolsado', 'neutral'] };
 const SHIP = { sin_preparar: ['Por preparar', 'neutral'], preparado: ['Preparado', 'info'], enviado: ['Enviado', 'info'], entregado: ['Entregado', 'ok'] };
-const PM = { paypal: 'PayPal', bizum: 'Bizum', transferencia: 'Transferencia', efectivo: 'Efectivo' };
+const PM = { paypal: 'PayPal', bizum: 'Bizum', transferencia: 'Transferencia', efectivo: 'Efectivo', mercadopago: 'Mercado Pago' };
 const tag = ([l, c]) => `<span class="tag ${c}">${esc(l)}</span>`;
 
 // ---------- Login ----------
@@ -59,31 +60,33 @@ async function refreshBadge() {
 async function dashboard() {
   setNav('inicio', 'Inicio');
   const d = await api('/api/admin/dashboard');
-  const days = d.last7.map(r => r.d);
-  const vals = d.last7.map(r => r.v);
-  const max = Math.max(...vals, 1);
+  const regs = Object.entries(d.regions);
+  const chart = ([r, x]) => {
+    const max = Math.max(...x.last7.map(v => v.v), 1);
+    return `<div class="card"><h2>${regs.length > 1 ? RG[r].name + ' · ' : ''}Facturación últimos 7 días <small>solo ventas pagadas</small></h2>
+      <div class="chart">${x.last7.map(v => `<div class="col"><span class="val">${v.v ? money(v.v, x.currency) : ''}</span><div class="bar" style="height:${(v.v / max) * 100}%"></div><span class="d">${new Date(v.d + 'T12:00').toLocaleDateString('es-ES', { weekday: 'short' })}</span></div>`).join('')}</div></div>`;
+  };
+  const stat = (label, key) => `<div class="stat"><div class="l">${label}</div>${regs.map(([r, x]) => `<div class="v" style="${regs.length > 1 ? 'font-size:22px' : ''}">${money(x[key].v, x.currency)}${regs.length > 1 ? ` <small class="muted" style="font-size:12px">${RG[r].code}</small>` : ''}</div>`).join('')}<div class="s">${regs.reduce((a, [, x]) => a + x[key].c, 0)} ventas pagadas</div></div>`;
   view.innerHTML = `
     <div class="ph"><h1>¡Hola! 👋</h1><div class="actions"><a class="btn primary" href="#/productos/nuevo">+ Agregar producto</a></div></div>
     <div class="stats">
-      <div class="stat"><div class="l">Ventas de hoy</div><div class="v">${money(d.sales_today.v)}</div><div class="s">${d.sales_today.c} ventas pagadas</div></div>
-      <div class="stat"><div class="l">Ventas del mes</div><div class="v">${money(d.sales_month.v)}</div><div class="s">${d.sales_month.c} ventas pagadas</div></div>
+      ${stat('Ventas de hoy', 'sales_today')}
+      ${stat('Ventas del mes', 'sales_month')}
       <a class="stat ${d.pending_payment ? 'hl' : ''}" href="#/ventas?f=pendiente"><div class="l">Pagos por confirmar</div><div class="v">${d.pending_payment}</div><div class="s">Ver ventas →</div></a>
       <a class="stat ${d.to_ship ? 'hl' : ''}" href="#/ventas?f=enviar"><div class="l">Por enviar</div><div class="v">${d.to_ship}</div><div class="s">Ventas pagadas sin despachar →</div></a>
     </div>
     <div class="two">
       <div>
-        <div class="card"><h2>Facturación últimos 7 días <small>solo ventas pagadas</small></h2>
-          <div class="chart">${vals.map((v, i) => `<div class="col"><span class="val">${v ? money(v) : ''}</span><div class="bar" style="height:${(v / max) * 100}%"></div><span class="d">${new Date(days[i] + 'T12:00').toLocaleDateString('es-ES', { weekday: 'short' })}</span></div>`).join('')}</div>
-        </div>
+        ${regs.map(chart).join('')}
         <div class="card" style="padding:0"><h2 style="padding:18px 20px 0">Últimas ventas <a href="#/ventas" class="btn sm">Ver todas</a></h2>
-          ${d.recent.length ? `<table><tbody>${d.recent.map(o => `<tr class="click" onclick="location.hash='#/ventas/${o.id}'"><td><b>#${o.number}</b></td><td>${esc(o.customer_name)}</td><td class="num">${money(o.total)}</td><td class="hide-m">${o.status === 'cancelada' ? tag(['Cancelada', 'bad']) : tag(PAY[o.payment_status])}</td></tr>`).join('')}</tbody></table>`
+          ${d.recent.length ? `<table><tbody>${d.recent.map(o => `<tr class="click" onclick="location.hash='#/ventas/${o.id}'"><td><b>#${o.number}</b> ${REGIONS_ON.length > 1 ? rtag(o.region) : ''}</td><td>${esc(o.customer_name)}</td><td class="num">${money(o.total, o.currency)}</td><td class="hide-m">${o.status === 'cancelada' ? tag(['Cancelada', 'bad']) : tag(PAY[o.payment_status])}</td></tr>`).join('')}</tbody></table>`
             : '<div class="empty"><b>Todavía no hay ventas</b>Cuando alguien compre, la vas a ver acá.</div>'}
         </div>
       </div>
       <div>
         <div class="card"><h2>Stock bajo</h2>
           ${d.low_stock.length ? d.low_stock.map(p => `<a href="#/productos/${p.id}" class="pname" style="margin-bottom:10px"><img class="thumb" src="${esc(p.image || '/img/logo.png')}" alt="">
-            <div>${esc(p.name)}<div class="muted" style="font-size:12px">${p.stock === 0 ? 'Sin stock' : `Quedan ${p.stock}`}</div></div></a>`).join('') : '<p class="muted">Todo en orden 👌</p>'}
+            <div>${esc(p.name)} ${REGIONS_ON.length > 1 ? rtag(p.region) : ''}<div class="muted" style="font-size:12px">${p.stock === 0 ? 'Sin stock' : `Quedan ${p.stock}`}</div></div></a>`).join('') : '<p class="muted">Todo en orden 👌</p>'}
         </div>
         <div class="card"><h2>Accesos rápidos</h2>
           <div style="display:flex;flex-direction:column;gap:8px">
@@ -111,15 +114,16 @@ async function products() {
   const draw = () => {
     const q = $('#q').value.toLowerCase(), fc = $('#fc').value, fs = $('#fs').value;
     const rows = list.filter(p => (!q || p.name.toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q)) && (!fc || String(p.category_id) === fc)
-      && (!fs || (fs === 'visible' && p.visible) || (fs === 'oculto' && !p.visible) || (fs === 'sinstock' && p.total_stock === 0)));
+      && (!fs || (fs === 'visible' && p.visible) || (fs === 'oculto' && !p.visible) || (fs === 'sinstock' && (p.total_stock === 0 || p.total_stock_ar === 0))));
     $('#plist').innerHTML = !list.length ? '<div class="empty"><b>Cargá tu primer producto</b>Sumá fotos, precio y talles en un minuto.<br><br><a class="btn primary" href="#/productos/nuevo">+ Agregar producto</a></div>'
       : !rows.length ? '<div class="empty">No hay productos con esos filtros.</div>'
-      : `<table><thead><tr><th>Producto</th><th>Stock</th><th>Precio</th><th class="hide-m">Promocional</th><th class="hide-m">Categoría</th><th>Visible</th><th></th></tr></thead><tbody>
+      : `<table><thead><tr><th>Producto</th><th>Stock</th><th>Precio</th><th class="hide-m">Categoría</th><th>Visible</th><th></th></tr></thead><tbody>
       ${rows.map(p => `<tr class="click" data-id="${p.id}">
         <td><div class="pname"><img class="thumb" src="${esc(p.images[0] || '/img/logo.png')}" alt=""><div>${esc(p.name)}${p.featured ? ' <span class="tag neutral">Destacado</span>' : ''}${p.sku ? `<div class="muted" style="font-size:12px">${esc(p.sku)}</div>` : ''}</div></div></td>
-        <td class="num">${p.total_stock == null ? '<span class="muted">Infinito</span>' : p.total_stock === 0 ? '<span class="tag bad">Sin stock</span>' : p.total_stock}</td>
-        <td class="num">${money(p.price)}</td>
-        <td class="num hide-m">${p.compare_price ? money(p.compare_price) : '<span class="muted">—</span>'}</td>
+        <td class="num">${REGIONS_ON.map(r => { const t = r === 'ar' ? p.total_stock_ar : p.total_stock, sells = Number(r === 'ar' ? p.price_ar : p.price) > 0;
+          return `<div>${REGIONS_ON.length > 1 ? `<small class="muted">${RG[r].code}</small> ` : ''}${!sells ? '<span class="muted">—</span>' : t == null ? '<span class="muted">∞</span>' : t === 0 ? '<span class="tag bad">Sin stock</span>' : t}</div>`; }).join('')}</td>
+        <td class="num">${REGIONS_ON.map(r => { const pr = r === 'ar' ? p.price_ar : p.price, cp = r === 'ar' ? p.compare_price_ar : p.compare_price;
+          return `<div>${Number(pr) > 0 ? money(pr, RG[r].cur) + (cp ? ` <s class="muted">${money(cp, RG[r].cur)}</s>` : '') : `<span class="muted">No se vende en ${RG[r].name}</span>`}</div>`; }).join('')}</td>
         <td class="hide-m">${esc(p.category_name || '—')}</td>
         <td><label class="switch" onclick="event.stopPropagation()"><input type="checkbox" ${p.visible ? 'checked' : ''} data-vis="${p.id}"><span></span></label></td>
         <td><button class="btn sm danger" data-del="${p.id}" onclick="event.stopPropagation()">Borrar</button></td>
@@ -163,9 +167,15 @@ async function productForm(id) {
   const isNew = id === 'nuevo';
   setNav('productos', `<a href="#/productos">Productos</a> / ${isNew ? 'Nuevo producto' : 'Editar producto'}`);
   const [p, cats] = await Promise.all([isNew ? Promise.resolve(null) : api('/api/admin/products/' + id), api('/api/admin/categories')]);
-  const st = p ? JSON.parse(JSON.stringify(p)) : { name: '', description: '', price: '', compare_price: '', category_id: '', images: [], variants: [], stock: '', sku: '', visible: true, featured: false };
+  const st = p ? JSON.parse(JSON.stringify(p)) : { name: '', description: '', price: '', compare_price: '', price_ar: '', compare_price_ar: '', category_id: '', images: [], variants: [], stock: '', stock_ar: '', sku: '', visible: true, featured: false };
   let useVariants = st.variants.length > 0;
-  if (!useVariants && st.stock == null && !isNew) st.stock = '';
+  const two = REGIONS_ON.length > 1;
+  const priceBlock = r => { const pk = r === 'ar' ? 'price_ar' : 'price', ck = r === 'ar' ? 'compare_price_ar' : 'compare_price';
+    return `${two ? `<div style="font-weight:600;margin:${r === REGIONS_ON[0] ? 0 : 14}px 0 8px">${RG[r].name} <span class="muted" style="font-weight:400">(${RG[r].cur})</span></div>` : ''}
+    <div class="f-row">
+      <div class="f"><label>Precio</label><div class="prefix"><span>${RG[r].sym}</span><input name="${pk}" type="number" min="0" step="0.01" value="${esc(st[pk] ?? '')}" placeholder="${two ? 'Vacío = no se vende acá' : '0'}"></div></div>
+      <div class="f"><label>Precio anterior (tachado)</label><div class="prefix"><span>${RG[r].sym}</span><input name="${ck}" type="number" min="0" step="0.01" value="${esc(st[ck] ?? '')}" placeholder="Opcional"></div></div>
+    </div>`; };
   view.innerHTML = `
     <div class="ph"><h1>${isNew ? 'Nuevo producto' : esc(st.name)}</h1>${!isNew ? `<div class="actions"><a class="btn" href="/#/producto/${esc(st.slug)}" target="_blank">Ver en la tienda ↗</a></div>` : ''}</div>
     <form class="form" id="pf" novalidate>
@@ -178,11 +188,9 @@ async function productForm(id) {
           <div class="f"><label>Nombre *</label><input name="name" value="${esc(st.name)}" placeholder="Ej: Vestido Duna" required></div>
           <div class="f"><label>Descripción</label><textarea name="description" placeholder="Material, medidas, cómo se usa, cuidados…">${esc(st.description)}</textarea></div>
         </div>
-        <div class="card"><h2>Precios</h2>
-          <div class="f-row">
-            <div class="f"><label>Precio *</label><div class="prefix"><span>${CUR_SYMBOL}</span><input name="price" type="number" min="0" step="0.01" value="${esc(st.price)}" placeholder="0"></div></div>
-            <div class="f"><label>Precio anterior (tachado)</label><div class="prefix"><span>${CUR_SYMBOL}</span><input name="compare_price" type="number" min="0" step="0.01" value="${esc(st.compare_price ?? '')}" placeholder="Opcional"></div><div class="hint">Si lo completás, el producto aparece en "Sale".</div></div>
-          </div>
+        <div class="card"><h2>Precios${two ? ' <small>Cargá cada precio a mano: no se convierten solos</small>' : ''}</h2>
+          ${REGIONS_ON.map(priceBlock).join('')}
+          <div class="hint">${two ? 'Si dejás vacío el precio de una región, el producto no se muestra en esa región. ' : ''}Con precio anterior, el producto aparece en "Sale".</div>
         </div>
         <div class="card"><h2>Talles y stock</h2>
           <div class="check"><div><b>¿Tiene talles o variantes?</b><div class="muted" style="font-size:13px">Ej: S, M, L o Único</div></div><label class="switch"><input type="checkbox" id="useVar" ${useVariants ? 'checked' : ''}><span></span></label></div>
@@ -238,21 +246,23 @@ async function productForm(id) {
 
   // Stock / variantes
   const drawStock = () => {
+    const SK = { eu: 'stock', ar: 'stock_ar' };
     if (!useVariants) {
-      $('#stockBox').innerHTML = `<div class="f" style="margin-top:12px"><label>Stock</label><input type="number" min="0" id="stockInput" value="${esc(st.stock ?? '')}" placeholder="Dejalo vacío si es infinito / a pedido"></div>`;
-      $('#stockInput').oninput = e => st.stock = e.target.value;
+      $('#stockBox').innerHTML = `<div class="f-row" style="margin-top:12px">${REGIONS_ON.map(r => `<div class="f"><label>Stock${two ? ' ' + RG[r].name : ''}</label><input type="number" min="0" data-ss="${SK[r]}" value="${esc(st[SK[r]] ?? '')}" placeholder="Vacío = sin límite"></div>`).join('')}</div>`;
+      $('#stockBox').querySelectorAll('[data-ss]').forEach(i => i.oninput = () => st[i.dataset.ss] = i.value);
       return;
     }
-    if (!st.variants.length) st.variants = [{ name: 'S', stock: '' }, { name: 'M', stock: '' }, { name: 'L', stock: '' }];
+    if (!st.variants.length) st.variants = [{ name: 'S', stock: '', stock_ar: '' }, { name: 'M', stock: '', stock_ar: '' }, { name: 'L', stock: '', stock_ar: '' }];
+    const cols = `grid-template-columns:1fr ${REGIONS_ON.map(() => '90px').join(' ')} 40px`;
     $('#stockBox').innerHTML = `<div class="variants" style="margin-top:12px">
-      <div class="vrow muted" style="font-size:12px"><span>Talle</span><span>Stock</span><span></span></div>
-      ${st.variants.map((v, i) => `<div class="vrow"><input data-vn="${i}" value="${esc(v.name)}" placeholder="Ej: M"><input data-vs="${i}" type="number" min="0" value="${esc(v.stock ?? '')}" placeholder="∞"><button type="button" class="btn sm danger" data-vr="${i}" aria-label="Quitar">×</button></div>`).join('')}
+      <div class="vrow muted" style="font-size:12px;${cols}"><span>Talle</span>${REGIONS_ON.map(r => `<span>Stock${two ? ' ' + RG[r].code : ''}</span>`).join('')}<span></span></div>
+      ${st.variants.map((v, i) => `<div class="vrow" style="${cols}"><input data-vn="${i}" value="${esc(v.name)}" placeholder="Ej: M">${REGIONS_ON.map(r => `<input data-vs="${i}" data-k="${SK[r]}" type="number" min="0" value="${esc(v[SK[r]] ?? '')}" placeholder="∞">`).join('')}<button type="button" class="btn sm danger" data-vr="${i}" aria-label="Quitar">×</button></div>`).join('')}
       <button type="button" class="btn sm" id="addVar">+ Agregar talle</button>
-      <div class="hint" style="margin-top:8px">Stock vacío = sin límite.</div></div>`;
+      <div class="hint" style="margin-top:8px">Stock vacío = sin límite.${two ? ' El stock de cada región es aparte: lo que se vende en Argentina no descuenta de Europa.' : ''}</div></div>`;
     $('#stockBox').querySelectorAll('[data-vn]').forEach(i => i.oninput = () => st.variants[i.dataset.vn].name = i.value);
-    $('#stockBox').querySelectorAll('[data-vs]').forEach(i => i.oninput = () => st.variants[i.dataset.vs].stock = i.value);
+    $('#stockBox').querySelectorAll('[data-vs]').forEach(i => i.oninput = () => st.variants[i.dataset.vs][i.dataset.k] = i.value);
     $('#stockBox').querySelectorAll('[data-vr]').forEach(b => b.onclick = () => { st.variants.splice(+b.dataset.vr, 1); if (!st.variants.length) { useVariants = false; $('#useVar').checked = false; } drawStock(); });
-    $('#addVar').onclick = () => { st.variants.push({ name: '', stock: '' }); drawStock(); $('#stockBox').querySelector(`[data-vn="${st.variants.length - 1}"]`).focus(); };
+    $('#addVar').onclick = () => { st.variants.push({ name: '', stock: '', stock_ar: '' }); drawStock(); $('#stockBox').querySelector(`[data-vn="${st.variants.length - 1}"]`).focus(); };
   };
   $('#useVar').onchange = e => { useVariants = e.target.checked; drawStock(); };
   drawStock();
@@ -261,12 +271,14 @@ async function productForm(id) {
     e.preventDefault();
     const f = e.target.elements;
     if (!f.name.value.trim()) { toast('Poné un nombre al producto'); f.name.focus(); return; }
-    if (f.price.value === '') { toast('Poné el precio'); f.price.focus(); return; }
-    if (f.compare_price.value && Number(f.compare_price.value) <= Number(f.price.value)) { toast('El precio anterior tiene que ser mayor al precio'); return; }
+    const val = k => (f[k] ? f[k].value : (st[k] ?? ''));
+    if (!REGIONS_ON.some(r => Number(val(r === 'ar' ? 'price_ar' : 'price')) > 0)) { toast('Poné el precio'); (f.price || f.price_ar).focus(); return; }
+    for (const r of REGIONS_ON) { const pr = val(r === 'ar' ? 'price_ar' : 'price'), cp = val(r === 'ar' ? 'compare_price_ar' : 'compare_price');
+      if (cp && Number(cp) <= Number(pr)) { toast(`El precio anterior (${RG[r].name}) tiene que ser mayor al precio`); return; } }
     const body = {
-      name: f.name.value, description: f.description.value, price: f.price.value, compare_price: f.compare_price.value,
+      name: f.name.value, description: f.description.value, price: val('price'), compare_price: val('compare_price'), price_ar: val('price_ar'), compare_price_ar: val('compare_price_ar'),
       category_id: f.category_id.value, sku: f.sku.value, visible: f.visible.checked, featured: f.featured.checked,
-      images: st.images, variants: useVariants ? st.variants : [], stock: useVariants ? null : st.stock,
+      images: st.images, variants: useVariants ? st.variants : [], stock: useVariants ? null : st.stock, stock_ar: useVariants ? null : st.stock_ar,
     };
     $('#saveBtn').disabled = true;
     try {
@@ -283,20 +295,21 @@ async function productForm(id) {
 async function inventory() {
   setNav('inventario', '<a href="#/productos">Productos</a> / Inventario');
   const list = await api('/api/admin/products');
+  const SK = { eu: 'stock', ar: 'stock_ar' }, two = REGIONS_ON.length > 1;
+  const inp = (p, v, r) => `<td><input type="number" min="0" style="width:90px;padding:8px;border:1px solid var(--line);border-radius:8px" data-p="${p.id}" data-v="${v._single ? '' : esc(v.name)}" data-k="${SK[r]}" value="${v[SK[r]] ?? ''}" placeholder="∞"></td>`;
   view.innerHTML = `<div class="ph"><h1>Inventario</h1><button class="btn primary" id="saveInv">Guardar stock</button></div>
-    <div class="tablewrap"><table><thead><tr><th>Producto</th><th>Talle</th><th>Stock</th></tr></thead><tbody>
-    ${list.map(p => (p.variants.length ? p.variants : [{ name: '—', stock: p.stock, _single: true }]).map((v, i) => `<tr>
+    <div class="tablewrap"><table><thead><tr><th>Producto</th><th>Talle</th>${REGIONS_ON.map(r => `<th>Stock${two ? ' ' + RG[r].name : ''}</th>`).join('')}</tr></thead><tbody>
+    ${list.map(p => (p.variants.length ? p.variants : [{ name: '—', stock: p.stock, stock_ar: p.stock_ar, _single: true }]).map((v, i) => `<tr>
       <td>${i === 0 ? `<div class="pname"><img class="thumb" src="${esc(p.images[0] || '/img/logo.png')}" alt="">${esc(p.name)}</div>` : ''}</td>
-      <td>${esc(v.name)}</td>
-      <td><input type="number" min="0" style="width:100px;padding:8px;border:1px solid var(--line);border-radius:8px" data-p="${p.id}" data-v="${v._single ? '' : esc(v.name)}" value="${v.stock ?? ''}" placeholder="∞"></td></tr>`).join('')).join('')}
+      <td>${esc(v.name)}</td>${REGIONS_ON.map(r => inp(p, v, r)).join('')}</tr>`).join('')).join('')}
     </tbody></table>${list.length ? '' : '<div class="empty">No hay productos.</div>'}</div>`;
   $('#saveInv').onclick = async () => {
     const changed = new Set();
     view.querySelectorAll('input[data-p]').forEach(i => {
-      const p = list.find(x => x.id == i.dataset.p);
+      const p = list.find(x => x.id == i.dataset.p), k = i.dataset.k;
       const val = i.value === '' ? null : Number(i.value);
-      if (i.dataset.v) { const v = p.variants.find(x => x.name === i.dataset.v); if (v.stock !== val) { v.stock = val; changed.add(p); } }
-      else if (p.stock !== val) { p.stock = val; changed.add(p); }
+      const t = i.dataset.v ? p.variants.find(x => x.name === i.dataset.v) : p;
+      if ((t[k] ?? null) !== val) { t[k] = val; changed.add(p); }
     });
     for (const p of changed) await api('/api/admin/products/' + p.id, { method: 'PUT', body: { ...p, slug: p.slug } });
     toast(changed.size ? `Stock actualizado (${changed.size} productos) ✓` : 'No hubo cambios');
@@ -347,7 +360,7 @@ async function orders() {
     const rows = list.filter(FILTERS[filter][1]).filter(o => !q || [o.number, o.customer_name, o.customer_email, o.customer_phone].join(' ').toLowerCase().includes(q));
     $('#olist').innerHTML = rows.length ? `<table><thead><tr><th>Venta</th><th>Fecha</th><th>Cliente</th><th>Total</th><th class="hide-m">Productos</th><th>Pago</th><th class="hide-m">Envío</th></tr></thead><tbody>
       ${rows.map(o => `<tr class="click" onclick="location.hash='#/ventas/${o.id}'">
-        <td><b>#${o.number}</b></td><td class="num muted">${fdate(o.created_at)}</td><td>${esc(o.customer_name)}</td><td class="num">${money(o.total)}</td>
+        <td><b>#${o.number}</b> ${REGIONS_ON.length > 1 ? rtag(o.region) : ''}</td><td class="num muted">${fdate(o.created_at, o.region || 'eu')}</td><td>${esc(o.customer_name)}</td><td class="num">${money(o.total, o.currency)}</td>
         <td class="hide-m">${o.items.reduce((a, i) => a + i.qty, 0)} u.</td>
         <td>${o.status === 'cancelada' ? tag(['Cancelada', 'bad']) : tag(PAY[o.payment_status])}</td>
         <td class="hide-m">${o.shipping_method === 'recogida' ? tag(o.shipping_status === 'entregado' ? ['Recogido', 'ok'] : ['Recogida', 'neutral']) : tag(SHIP[o.shipping_status] || ['—', 'neutral'])}</td></tr>`).join('')}</tbody></table>`
@@ -356,8 +369,8 @@ async function orders() {
   view.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f; draw(); });
   $('#q').oninput = draw;
   $('#csv').onclick = () => {
-    const head = ['Número', 'Fecha', 'Cliente', 'Email', 'Teléfono', 'DNI', 'Entrega', 'Dirección', 'Ciudad', 'Provincia', 'CP', 'Pago', 'Estado pago', 'Estado envío', 'Estado', 'Productos', 'Envío', 'Total'];
-    const rows = list.map(o => [o.number, o.created_at, o.customer_name, o.customer_email, o.customer_phone, o.customer_dni, o.shipping_method, o.address, o.city, o.province, o.zip, PM[o.payment_method], o.payment_status, o.shipping_status, o.status,
+    const head = ['Número', 'Región', 'Moneda', 'Fecha', 'Cliente', 'Email', 'Teléfono', 'DNI', 'Entrega', 'Dirección', 'Ciudad', 'Provincia', 'CP', 'Pago', 'Estado pago', 'Estado envío', 'Estado', 'Productos', 'Envío', 'Total'];
+    const rows = list.map(o => [o.number, RG[o.region || 'eu'].name, o.currency, o.created_at, o.customer_name, o.customer_email, o.customer_phone, o.customer_dni, o.shipping_method, o.address, o.city, o.province, o.zip, PM[o.payment_method], o.payment_status, o.shipping_status, o.status,
       o.items.map(i => `${i.qty}x ${i.name}${i.variant ? ' (' + i.variant + ')' : ''}`).join(' | '), o.shipping_cost, o.total]);
     const csv = [head, ...rows].map(r => r.map(c => `"${String(c ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' })); a.download = 'ventas-juana-love.csv'; a.click();
@@ -368,25 +381,28 @@ async function orders() {
 async function orderDetail(id) {
   const o = await api('/api/admin/orders/' + id);
   setNav('ventas', `<a href="#/ventas">Ventas</a> / #${o.number}`);
+  const m = n => money(n, o.currency);
   const phone = String(o.customer_phone || '').replace(/\D/g, '');
-  // España: 9 cifras empezando por 6/7/9 → +34. Si ya trae prefijo internacional (00 o +), se respeta.
-  const waNum = /^00/.test(phone) ? phone.slice(2) : (phone.length === 9 && /^[679]/.test(phone) ? '34' + phone : phone);
+  // Número para WhatsApp. España: 9 cifras (6/7/9...) → 34. Argentina: 10 cifras (11 1234 5678) → 549. Con 00 o + delante, se respeta.
+  let waNum = phone.replace(/^00/, '');
+  if (o.region === 'ar') { waNum = waNum.replace(/^0/, '').replace(/^(\d{2,4})15(\d{6,8})$/, '$1$2'); if (waNum.length === 10) waNum = '549' + waNum; else if (/^54(?!9)/.test(waNum)) waNum = '549' + waNum.slice(2); }
+  else if (waNum.length === 9 && /^[679]/.test(waNum)) waNum = '34' + waNum;
   const wa = msg => `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}`;
   const first = (o.customer_name || '').split(' ')[0];
   const cancelled = o.status === 'cancelada';
   view.innerHTML = `
     <div class="ph"><h1>Venta #${o.number} ${cancelled ? tag(['Cancelada', 'bad']) : ''}</h1>
       <div class="actions">${!cancelled ? `<button class="btn" data-set='{"status":"${o.status === 'archivada' ? 'abierta' : 'archivada'}"}'>${o.status === 'archivada' ? 'Desarchivar' : 'Archivar'}</button><button class="btn danger" id="cancel">Cancelar venta</button>` : ''}</div></div>
-    <p class="muted" style="margin:-12px 0 18px">${fdate(o.created_at)}</p>
+    <p class="muted" style="margin:-12px 0 18px">${fdate(o.created_at, o.region || 'eu')} · ${RG[o.region || 'eu'].name}</p>
     <div class="two">
       <div>
         <div class="card order-items"><h2>Productos</h2>
-          ${o.items.map(i => `<div class="it"><img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="muted" style="font-size:13px">Talle: ${esc(i.variant)}</div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${money(i.price)}</div></div><span class="num">${money(i.qty * i.price)}</span></div>`).join('')}
+          ${o.items.map(i => `<div class="it"><img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="muted" style="font-size:13px">Talle: ${esc(i.variant)}</div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
           <div style="margin-top:12px">
-            <div class="kv"><span class="muted">Subtotal</span><span class="num">${money(o.subtotal)}</span></div>
-            ${o.discount ? `<div class="kv"><span class="muted">Descuento transferencia</span><span class="num">−${money(o.discount)}</span></div>` : ''}
-            <div class="kv"><span class="muted">Envío</span><span class="num">${o.shipping_cost ? money(o.shipping_cost) : 'Gratis'}</span></div>
-            <div class="kv total"><span>Total</span><span class="num">${money(o.total)}</span></div>
+            <div class="kv"><span class="muted">Subtotal</span><span class="num">${m(o.subtotal)}</span></div>
+            ${o.discount ? `<div class="kv"><span class="muted">Descuento transferencia</span><span class="num">−${m(o.discount)}</span></div>` : ''}
+            <div class="kv"><span class="muted">Envío</span><span class="num">${o.shipping_cost ? m(o.shipping_cost) : 'Gratis'}</span></div>
+            <div class="kv total"><span>Total</span><span class="num">${m(o.total)}</span></div>
           </div>
         </div>
         <div class="card"><h2>Pago ${tag(PAY[o.payment_status])}</h2>
@@ -398,7 +414,7 @@ async function orderDetail(id) {
             ${o.payment_status === 'pagado' ? `<button class="btn" data-set='{"payment_status":"reembolsado"}'>Marcar reembolsado</button>` : ''}
           </div>` : ''}
         </div>
-        <div class="card"><h2>${o.shipping_method === 'recogida' ? 'Recogida en persona' : 'Envío'} ${tag(SHIP[o.shipping_status] || ['—', 'neutral'])}</h2>
+        <div class="card"><h2>${o.shipping_method === 'recogida' ? (o.region === 'ar' ? 'Retiro en persona' : 'Recogida en persona') : 'Envío'} ${tag(SHIP[o.shipping_status] || ['—', 'neutral'])}</h2>
           ${o.shipping_method === 'envio' ? `<p class="info-line">${esc(o.address)}<br>${esc(o.city)}, ${esc(o.province)} (${esc(o.zip)})</p>` : '<p class="info-line">Retira personalmente</p>'}
           ${!cancelled ? `<div class="steps">
             ${o.shipping_status === 'sin_preparar' ? `<button class="btn" data-set='{"shipping_status":"preparado"}'>Marcar como preparado</button>` : ''}
@@ -415,7 +431,7 @@ async function orderDetail(id) {
           ${o.customer_dni ? `<p class="info-line muted">DNI ${esc(o.customer_dni)}</p>` : ''}
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
             <a class="btn" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Te escribo de Juana Love por tu compra #${o.number} 💛`)}">Escribir por WhatsApp</a>
-            ${o.payment_status === 'pagado' ? `<a class="btn" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Recibimos tu pago de la compra #${o.number}. ¡Gracias! Ya estamos preparando tu pedido 🧶`)}">Avisar pago recibido</a>` : `<a class="btn" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Te recuerdo que tu compra #${o.number} por ${money(o.total)} está pendiente de pago. Cualquier duda escribime 💛`)}">Recordar pago</a>`}
+            ${o.payment_status === 'pagado' ? `<a class="btn" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Recibimos tu pago de la compra #${o.number}. ¡Gracias! Ya estamos preparando tu pedido 🧶`)}">Avisar pago recibido</a>` : `<a class="btn" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Te recuerdo que tu compra #${o.number} por ${m(o.total)} está pendiente de pago. Cualquier duda escribime 💛`)}">Recordar pago</a>`}
             ${o.shipping_status === 'enviado' ? `<a class="btn" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Tu pedido #${o.number} ya fue despachado 📦. Número de seguimiento: `)}">Enviar seguimiento</a>` : ''}
           </div>
         </div>
@@ -442,8 +458,8 @@ async function customers() {
     const q = $('#q').value.toLowerCase();
     const rows = list.filter(c => !q || [c.name, c.email, c.phone].join(' ').toLowerCase().includes(q));
     $('#clist').innerHTML = rows.length ? `<table><thead><tr><th>Nombre</th><th class="hide-m">Contacto</th><th class="hide-m">Ubicación</th><th>Compras</th><th>Total gastado</th></tr></thead><tbody>
-      ${rows.map(c => `<tr class="click" onclick="location.hash='#/ventas?q=${encodeURIComponent(c.email)}'"><td><b>${esc(c.name)}</b><div class="muted" style="font-size:12px">Última: ${fdate(c.last_order)}</div></td>
-      <td class="hide-m">${esc(c.email)}<div class="muted" style="font-size:12px">${esc(c.phone)}</div></td><td class="hide-m">${esc([c.city, c.province].filter(Boolean).join(', ') || '—')}</td><td>${c.orders}</td><td class="num">${money(c.spent)}</td></tr>`).join('')}</tbody></table>`
+      ${rows.map(c => `<tr class="click" onclick="location.hash='#/ventas?q=${encodeURIComponent(c.email)}'"><td><b>${esc(c.name)}</b><div class="muted" style="font-size:12px">Última: ${fdate(c.last_order, c.region)}</div></td>
+      <td class="hide-m">${esc(c.email)}<div class="muted" style="font-size:12px">${esc(c.phone)}</div></td><td class="hide-m">${esc([c.city, c.province].filter(Boolean).join(', ') || '—')}</td><td>${c.orders}</td><td class="num">${Object.entries(c.spent).map(([cur, v]) => money(v, cur)).join('<br>') || '—'}</td></tr>`).join('')}</tbody></table>`
       : `<div class="empty"><b>${list.length ? 'Sin resultados' : 'Todavía no hay clientes'}</b>${list.length ? '' : 'Se crean automáticamente con cada compra.'}</div>`;
   };
   $('#q').oninput = draw; draw();
@@ -455,27 +471,15 @@ async function settings() {
   const s = await api('/api/admin/settings');
   const SW = (k, label, hint) => `<div class="check" style="border-top:1px solid var(--line);padding-top:12px;margin-top:4px"><div><b>${label}</b><div class="muted" style="font-size:13px">${hint}</div></div><label class="switch"><input type="checkbox" data-sw="${k}" ${s[k] === '1' ? 'checked' : ''}><span></span></label></div>`;
   const F = (k, label, hint = '', type = 'text') => `<div class="f"><label>${label}</label>${type === 'textarea' ? `<textarea name="${k}" style="min-height:90px">${esc(s[k])}</textarea>` : `<input name="${k}" type="${type}" ${type === 'number' ? 'step="any" min="0"' : ''} value="${esc(s[k])}">`}${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
-  view.innerHTML = `<div class="ph"><h1>Configuración</h1></div>
-    <form id="sf" class="form">
-      <div>
-        <div class="card"><h2>Medios de pago</h2>
-          ${SW('pay_paypal', 'PayPal', s.paypal_configured ? `Conectado (${s.paypal_env === 'live' ? 'cobros reales' : 'modo prueba'}). Los pagos se marcan como pagados solos.` : (s.demo ? 'En la demo el pago se simula.' : 'Falta conectar la cuenta de PayPal en Netlify (ver guía). Mientras tanto no aparece en la tienda.'))}
-          ${SW('pay_bizum', 'Bizum', 'La clienta ve tu número y te envía el Bizum. Lo marcás como pagado a mano.')}
-          <div class="f" style="margin-left:0">${F('bizum_phone', 'Teléfono de Bizum', 'Ej: 600 123 456')}</div>
-          ${SW('pay_transfer', 'Transferencia bancaria', 'La clienta ve el IBAN. Lo marcás como pagado a mano.')}
-          <div class="f-row">${F('transfer_iban', 'IBAN', 'Ej: ES00 0000 0000 0000 0000 0000')}${F('transfer_holder', 'Titular de la cuenta')}</div>
-          ${F('transfer_discount', 'Descuento por transferencia (%)', 'Poné 0 para no aplicar descuento', 'number')}
-          ${SW('pay_cash', 'Efectivo', 'Solo aparece si eligen recogida en persona.')}
-        </div>
-        <div class="card"><h2>Envíos <small>Dentro de España</small></h2>
-          <div class="f-row">${F('shipping_cost', `Coste de envío (${CUR_SYMBOL})`, '', 'number')}${F('free_shipping_from', `Envío gratis desde (${CUR_SYMBOL})`, 'Poné 0 para desactivar', 'number')}</div>
-          ${F('shipping_days', 'Plazo de entrega', 'Ej: 2 a 4 días laborables')}
-          ${F('pickup_address', 'Info de recogida en persona', 'Ej: Recogida en Madrid centro, coordinamos por WhatsApp')}
-        </div>
-        <div class="card"><h2>Datos legales <small>Obligatorios para vender online en España</small></h2>
-          ${F('legal_holder', 'Nombre y apellidos del titular (o empresa)')}
-          <div class="f-row">${F('legal_nif', 'NIF / NIE')}${F('legal_address', 'Domicilio')}</div>
-          <div class="hint">Aparecen en el Aviso legal y en la Privacidad de la tienda. Mientras estén vacíos, se ven marcados como "pendiente de completar".</div>
+  const tabsHtml = `<div class="tabs" id="stabs" style="margin-bottom:16px;background:#fff;border:1px solid var(--line);border-radius:10px">
+      <button type="button" data-t="general">General</button><button type="button" data-t="eu">Europa (€)</button><button type="button" data-t="ar">Argentina ($)</button></div>`;
+  view.innerHTML = `<div class="ph"><h1>Configuración</h1></div>${tabsHtml}
+    <form id="sf" class="form" style="grid-template-columns:1fr;max-width:820px">
+      <div data-tab="general">
+        <div class="card"><h2>Regiones <small>Al entrar, la clienta elige dónde compra</small></h2>
+          ${SW('region_ar', 'Vender en Argentina', 'Precios en pesos, envíos a todo el país.')}
+          ${SW('region_eu', 'Vender en Europa', 'Precios en euros, envíos en España.')}
+          <div class="hint" style="margin-top:10px">Si dejás una sola región activa, la tienda no pregunta y entra directo. Para compartir el link de una región: agregá <b>?r=ar</b> o <b>?r=eu</b> al final del link.</div>
         </div>
         <div class="card"><h2>Animación de entrada</h2>
           <div class="f"><select name="intro_style">${[['tejido', 'Tejido: una red de macramé que se desteje al deslizar'], ['arena', 'Arena: la arena cae al deslizar'], ['ninguna', 'Sin animación']].map(([v, l]) => `<option value="${v}" ${s.intro_style === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -487,26 +491,69 @@ async function settings() {
           <input type="file" id="bannerFile" accept="image/*" hidden>
           <div class="hint" style="margin-top:8px">Usá fotos horizontales. Los 3 textos aparecen sobre la foto (izquierda, centro, derecha).</div>
         </div>
-        <div class="card"><h2>Textos de la tienda</h2>
-          ${F('announcement', 'Barra de anuncio (arriba de todo)')}
-          ${F('hero_title', 'Frase del banner')}
-          ${F('hero_subtitle', 'Texto de bienvenida')}
+        <div class="card"><h2>Textos y contacto</h2>
           ${F('about', 'Sobre nosotras', '', 'textarea')}
+          <div class="f-row">${F('instagram', 'Instagram', 'Usuario, sin @')}${F('email', 'Email', '', 'email')}</div>
         </div>
       </div>
-      <div>
-        <div class="card"><h2>Contacto</h2>
-          ${F('whatsapp', 'WhatsApp de la tienda', 'Con código de país, sin + ni espacios. España: 34 + número. Ej: 34600123456')}
-          ${F('instagram', 'Instagram', 'Usuario, sin @')}
-          ${F('email', 'Email', '', 'email')}
+
+      <div data-tab="eu">
+        <div class="card"><h2>Europa · Medios de pago</h2>
+          ${SW('pay_paypal', 'PayPal', s.paypal_configured ? `Conectado (${s.paypal_env === 'live' ? 'cobros reales' : 'modo prueba'}). Los pagos se marcan como pagados solos.` : (s.demo ? 'En la demo el pago se simula.' : 'Falta conectar la cuenta de PayPal en Netlify (ver guía). Mientras tanto no aparece en la tienda.'))}
+          ${SW('pay_bizum', 'Bizum', 'La clienta ve tu número y te envía el Bizum. Lo marcás como pagado a mano.')}
+          ${F('bizum_phone', 'Teléfono de Bizum', 'Ej: 600 123 456')}
+          ${SW('pay_transfer', 'Transferencia bancaria', 'La clienta ve el IBAN. Lo marcás como pagado a mano.')}
+          <div class="f-row">${F('transfer_iban', 'IBAN', 'Ej: ES00 0000 0000 0000 0000 0000')}${F('transfer_holder', 'Titular de la cuenta')}</div>
+          ${F('transfer_discount', 'Descuento por transferencia (%)', 'Poné 0 para no aplicar descuento', 'number')}
+          ${SW('pay_cash', 'Efectivo', 'Solo aparece si eligen recogida en persona.')}
         </div>
-        <div class="card"><h2>Moneda</h2>
-          <div class="f"><select name="currency">${[['EUR', 'Euro (€)'], ['USD', 'Dólar (US$)'], ['ARS', 'Peso argentino ($)']].map(([v, l]) => `<option value="${v}" ${s.currency === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-          <div class="hint">Cambiar la moneda no convierte los precios: hay que revisarlos a mano.</div></div>
+        <div class="card"><h2>Europa · Envíos <small>Dentro de España</small></h2>
+          <div class="f-row">${F('shipping_cost', 'Coste de envío (€)', '', 'number')}${F('free_shipping_from', 'Envío gratis desde (€)', 'Poné 0 para desactivar', 'number')}</div>
+          ${F('shipping_days', 'Plazo de entrega', 'Ej: 2 a 4 días laborables')}
+          ${F('pickup_address', 'Info de recogida en persona', 'Ej: Recogida en Madrid centro, coordinamos por WhatsApp')}
+        </div>
+        <div class="card"><h2>Europa · Contacto y anuncio</h2>
+          ${F('whatsapp', 'WhatsApp', 'Con código de país, sin + ni espacios. España: 34 + número. Ej: 34600123456')}
+          ${F('announcement', 'Barra de anuncio (arriba de todo)')}
+        </div>
+        <div class="card"><h2>Europa · Datos legales <small>Obligatorios para vender online en España</small></h2>
+          ${F('legal_holder', 'Nombre y apellidos del titular (o empresa)')}
+          <div class="f-row">${F('legal_nif', 'NIF / NIE')}${F('legal_address', 'Domicilio')}</div>
+          <div class="hint">Aparecen en el Aviso legal y en la Privacidad. Mientras estén vacíos, se ven como "pendiente de completar".</div>
+        </div>
+      </div>
+
+      <div data-tab="ar">
+        <div class="card"><h2>Argentina · Medios de pago</h2>
+          ${SW('ar_pay_mp', 'Mercado Pago', 'La clienta paga con el link de abajo (tarjeta, débito o dinero en cuenta). Lo marcás como pagado a mano.')}
+          ${F('ar_mp_link', 'Link de pago de Mercado Pago', 'Creá un link de pago en tu cuenta de Mercado Pago (monto abierto) y pegalo acá. Si lo dejás vacío, le mandás el link por WhatsApp.', 'url')}
+          ${SW('ar_pay_transfer', 'Transferencia', 'La clienta ve el alias y el CBU. Lo marcás como pagado a mano.')}
+          <div class="f-row">${F('ar_transfer_alias', 'Alias')}${F('ar_transfer_cbu', 'CBU / CVU')}</div>
+          ${F('ar_transfer_holder', 'Titular de la cuenta')}
+          ${F('ar_transfer_discount', 'Descuento por transferencia (%)', 'Poné 0 para no aplicar descuento', 'number')}
+          ${SW('ar_pay_cash', 'Efectivo', 'Solo aparece si eligen retiro en persona.')}
+        </div>
+        <div class="card"><h2>Argentina · Envíos <small>A todo el país</small></h2>
+          <div class="f-row">${F('ar_shipping_cost', 'Costo de envío ($)', '', 'number')}${F('ar_free_shipping_from', 'Envío gratis desde ($)', 'Poné 0 para desactivar', 'number')}</div>
+          ${F('ar_shipping_days', 'Plazo de entrega', 'Ej: 3 a 7 días hábiles')}
+          ${F('ar_pickup_address', 'Info de retiro en persona', 'Ej: Retiro en Palermo, coordinamos por WhatsApp')}
+        </div>
+        <div class="card"><h2>Argentina · Contacto y anuncio</h2>
+          ${F('ar_whatsapp', 'WhatsApp', 'Con código de país, sin + ni espacios. Argentina: 549 + característica + número. Ej: 5491123456789')}
+          ${F('ar_announcement', 'Barra de anuncio (arriba de todo)')}
+        </div>
+        <div class="card"><h2>Argentina · Datos del vendedor <small>Los pide la Ley de Defensa del Consumidor</small></h2>
+          ${F('ar_legal_holder', 'Nombre y apellido (o razón social)')}
+          <div class="f-row">${F('ar_legal_cuit', 'CUIT / CUIL')}${F('ar_legal_address', 'Domicilio')}</div>
+          <div class="hint">Aparecen en Términos y Privacidad. La tienda ya muestra el Botón de arrepentimiento que exige la ley.</div>
         </div>
       </div>
       <div class="savebar" style="grid-column:1/-1"><button class="btn primary">Guardar cambios</button></div>
     </form>`;
+  let tab = sessionStorage.getItem('jl_stab') || 'general';
+  const showTab = t => { tab = t; sessionStorage.setItem('jl_stab', t); view.querySelectorAll('[data-tab]').forEach(d => d.style.display = d.dataset.tab === t ? '' : 'none'); view.querySelectorAll('#stabs [data-t]').forEach(b => b.classList.toggle('active', b.dataset.t === t)); };
+  view.querySelectorAll('#stabs [data-t]').forEach(b => b.onclick = () => showTab(b.dataset.t));
+  showTab(tab);
   let banners = [];
   try { banners = JSON.parse(s.banners || '[]'); } catch {}
   let target = null;
@@ -537,7 +584,10 @@ async function settings() {
     const body = Object.fromEntries(new FormData(e.target));
     body.banners = JSON.stringify(banners.filter(b => b.image));
     view.querySelectorAll('[data-sw]').forEach(i => body[i.dataset.sw] = i.checked ? '1' : '0');
-    const saved = await api('/api/admin/settings', { method: 'PUT', body }); setCurrency(saved.currency, saved.locale); toast('Configuración guardada ✓');
+    if (body.region_ar === '0' && body.region_eu === '0') { toast('Dejá al menos una región activa'); return; }
+    const saved = await api('/api/admin/settings', { method: 'PUT', body });
+    REGIONS_ON = ['eu', 'ar'].filter(r => saved['region_' + r] !== '0');
+    toast('Configuración guardada ✓');
   };
 }
 
@@ -563,7 +613,7 @@ window.addEventListener('hashchange', route);
 
 async function start() {
   $('#shell').classList.remove('hidden');
-  try { const me = await api('/api/admin/me'); setCurrency(me.currency, me.locale); if (me.timezone) TZ = me.timezone; } catch {}
+  try { const me = await api('/api/admin/me'); if (me.regions && me.regions.length) REGIONS_ON = me.regions; if (REGIONS_ON.length === 1 && REGIONS_ON[0] === 'ar') TZ = 'America/Argentina/Buenos_Aires'; } catch {}
   refreshBadge(); route();
 }
 fetch('/api/admin/me').then(r => r.ok ? start() : showLogin()).catch(showLogin);
