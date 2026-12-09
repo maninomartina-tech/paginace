@@ -157,15 +157,36 @@ function home() {
       <div><b>Hecho a mano</b>Piezas únicas, tejidas nudo a nudo</div>
     </section>`;
   headerClear();
-  introAnim(s.intro_style || 'ninguna');
+  introAnim(s.intro_style || 'luz');
 }
 
 function introAnim(style) {
   let seen = false;
   try { seen = sessionStorage.getItem('jl_intro') === '1'; } catch {}
-  if (!seen && style === 'ninguna') { const f = document.querySelector('.panel img'); f && f.classList.add('reveal'); try { sessionStorage.setItem('jl_intro', '1'); } catch {} } // sin entrada: la foto aparece con un zoom suave
+  if (!seen && style === 'ninguna' && !document.querySelector('.lintro')) { const f = document.querySelector('.panel img'); f && f.classList.add('reveal'); try { sessionStorage.setItem('jl_intro', '1'); } catch {} } // sin entrada: la foto aparece con un zoom suave
   if (seen || style === 'ninguna' || matchMedia('(prefers-reduced-motion: reduce)').matches || document.querySelector('.sand, .wintro')) return;
-  ({ arena: sandIntro, tejido: weaveIntro }[style] || wordsIntro)();
+  ({ arena: sandIntro, tejido: weaveIntro, palabras: wordsIntro }[style] || lightIntro)();
+}
+
+// ---------- Intro de luz: la página aparece desde un destello blanco, con un brillo que cruza la foto ----------
+function lightIntro() {
+  try { sessionStorage.setItem('jl_intro', '1'); } catch {}
+  const el = document.createElement('div'); el.className = 'lintro wait'; el.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(el);
+  const play = () => {
+    el.classList.remove('wait');
+    const panel = document.querySelector('.panel'), img = panel && panel.querySelector('img');
+    if (img) { img.classList.remove('glow'); void img.offsetWidth; img.classList.add('glow'); }
+    if (panel) { const sw = document.createElement('div'); sw.className = 'lsweep'; panel.appendChild(sw); setTimeout(() => sw.remove(), 3200); }
+    setTimeout(() => el.remove(), 2200);
+  };
+  // La primera vez se elige el país: la luz se enciende cuando se cierra esa ventana
+  requestAnimationFrame(() => {
+    if (!document.querySelector('.regionpick')) return play();
+    const mo = new MutationObserver(() => { if (!document.querySelector('.regionpick')) { mo.disconnect(); play(); } });
+    mo.observe(document.body, { childList: true });
+  });
+  addEventListener('hashchange', () => el.remove(), { once: true });
 }
 
 // ---------- Intro de palabras: fondo chocolate, "Tejemos" fijo y las palabras pasan como un carrusel.

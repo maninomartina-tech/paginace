@@ -388,3 +388,17 @@ body.home .header.clear .searchbar { color: var(--tinta); }
   .wi-list span { text-align: center; font-size: 19px; }
   .wi-foot { left: 18px; right: 18px; bottom: 22px; }
 }
+
+/* ---------- Intro de luz ---------- */
+.lintro { position: fixed; inset: 0; z-index: 100; pointer-events: none;
+  background: radial-gradient(circle at 50% 42%, #fff 0%, #fffdf9 45%, #fbf6ee 100%);
+  animation: lFade 1.9s cubic-bezier(.4,0,.2,1) forwards; }
+@keyframes lFade { 0% { opacity: 1; } 25% { opacity: .92; } 100% { opacity: 0; } }
+.panel img.glow { animation: lGlow 2.6s cubic-bezier(.2,.7,.2,1) both; }
+@keyframes lGlow { 0% { filter: brightness(1.9) saturate(.6) blur(8px); transform: scale(1.06); } 60% { filter: brightness(1.12) saturate(.95) blur(0); } 100% { filter: none; transform: scale(1); } }
+.lsweep { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.lsweep::before { content: ''; position: absolute; top: -20%; bottom: -20%; left: -60%; width: 45%; transform: skewX(-18deg);
+  background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,.38) 50%, rgba(255,255,255,0));
+  animation: lSweep 1.6s cubic-bezier(.45,0,.25,1) .9s both; }
+@keyframes lSweep { from { left: -60%; } to { left: 120%; } }
+.lintro.wait { animation: none; opacity: 1; }
