@@ -196,3 +196,8 @@ tr.click:hover td { background: #FBF8F4; }
 .color-row input[type=color] { width: 44px; height: 38px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
 .color-row input:not([type=color]), .color-row select { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; width: 100%; background: #fff; }
 @media (max-width: 600px) { .color-row { grid-template-columns: 44px 1fr 36px; } .color-row select { grid-column: 2 / 4; grid-row: 2; } }
+.gthumb { display: grid; place-items: center; background: #5B3A29; color: #F4EEE5; font-size: 10px; font-weight: 700; letter-spacing: .08em; }
+.catform { display: flex; gap: 8px; flex-wrap: wrap; }
+.catform input, .catform select { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
+.catform input:not([type=number]) { flex: 1; min-width: 160px; }
+.catsel { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; background: #fff; }

@@ -1,12 +1,14 @@
 // DEMO: corre la misma lógica de la tienda (core.js) dentro del navegador.
 // Los datos quedan solo en este navegador (localStorage). PayPal se simula.
 (function () {
-  const KEY = 'jl_demo_v7', JAR = 'jl_demo_cookie';
+  const KEY = 'jl_demo_v8', JAR = 'jl_demo_cookie';
   const ls = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* lleno o bloqueado */ } },
   };
   let memDb = null;
+  // Si la tienda y el panel están abiertos en dos pestañas, cada una ve lo que guarda la otra
+  addEventListener('storage', e => { if (e.key === KEY) memDb = null; });
   const storage = {
     async getJSON() { if (memDb) return JSON.parse(memDb); const v = ls.get(KEY); memDb = v; return v ? JSON.parse(v) : null; },
     async setJSON(_, value) { memDb = JSON.stringify(value); ls.set(KEY, memDb); },

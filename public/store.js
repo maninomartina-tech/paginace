@@ -47,9 +47,14 @@ function addToCart(p, variant, qty = 1) {
 }
 const itemMto = i => i.mto && i.stock != null && i.qty > i.stock;
 const cartSubtotal = () => cart.reduce((a, i) => a + i.price * i.qty, 0);
+// Subtotal de lo que se envía (las gift cards son digitales: no suman para el envío gratis)
+const physicalSubtotal = () => cart.filter(i => !i.gift).reduce((a, i) => a + i.price * i.qty, 0);
+const cartDigital = () => cart.length > 0 && cart.every(i => i.gift);
+const giftThumb = (amount, cls = '') => `<div class="gc-mini ${cls}" aria-hidden="true"><span>Juana Love</span><b>${money(amount)}</b></div>`;
 
 function renderCart() {
-  $('#cartCount').textContent = cart.reduce((a, i) => a + i.qty, 0);
+  const count = cart.reduce((a, i) => a + i.qty, 0);
+  $('#cartCount').textContent = count; $('#cartCountSm').textContent = count;
   const s = STORE.settings;
   if (!cart.length) {
     $('#cartItems').innerHTML = `<div class="empty">Tu carrito está vacío.</div>`;
@@ -58,15 +63,15 @@ function renderCart() {
   }
   $('#cartItems').innerHTML = cart.map((i, idx) => `
     <div class="citem">
-      <a href="#/producto/${esc(i.slug)}" onclick="closeCart()"><img src="${esc(i.image)}" alt=""></a>
-      <div><div>${esc(i.name)}</div>${i.variant ? `<div class="var">${esc(i.vlabel || 'Talla')}: ${esc(i.variant)}</div>` : ''}${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}
-        <div class="qty"><button onclick="chQty(${idx},-1)" aria-label="Restar">−</button><span>${i.qty}</span><button onclick="chQty(${idx},1)" aria-label="Sumar">+</button></div></div>
+      ${i.gift ? `<a href="#/gift-card" onclick="closeCart()">${giftThumb(i.price)}</a>` : `<a href="#/producto/${esc(i.slug)}" onclick="closeCart()"><img src="${esc(i.image)}" alt=""></a>`}
+      <div><div>${esc(i.name)}</div>${i.variant ? `<div class="var">${esc(i.vlabel || 'Talla')}: ${esc(i.variant)}</div>` : ''}${i.gift && i.gift.to ? `<div class="var">Para: ${esc(i.gift.to)}</div>` : ''}${i.gift ? `<div class="var">${T('Digital · te la mandamos por email o WhatsApp', 'Digital · te la enviamos por email o WhatsApp')}</div>` : ''}${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}
+        ${i.gift ? '' : `<div class="qty"><button onclick="chQty(${idx},-1)" aria-label="Restar">−</button><span>${i.qty}</span><button onclick="chQty(${idx},1)" aria-label="Sumar">+</button></div>`}</div>
       <div class="right"><span class="price">${money(i.price * i.qty)}</span><button class="remove" onclick="chQty(${idx},-999)">Quitar</button></div>
     </div>`).join('');
-  const sub = cartSubtotal(), free = Number(s.free_shipping_from || 0);
-  const missing = free && sub < free ? `<p class="muted" style="margin-bottom:10px">Te faltan ${money(free - sub)} para el envío gratis.</p>` : (free ? `<p style="margin-bottom:10px;color:var(--oliva)">¡Tienes envío gratis!</p>` : '');
+  const sub = cartSubtotal(), phys = physicalSubtotal(), free = Number(s.free_shipping_from || 0);
+  const missing = cartDigital() ? '' : free && phys < free ? `<p class="muted" style="margin-bottom:10px">Te faltan ${money(free - phys)} para el envío gratis.</p>` : free ? `<p style="margin-bottom:10px;color:var(--oliva)">${T('¡Tenés envío gratis!', '¡Tienes envío gratis!')}</p>` : '';
   $('#cartFoot').innerHTML = `${missing}
-    <div class="row"><span>Envío</span><span class="muted">Se calcula en el checkout</span></div>
+    ${cartDigital() ? '' : `<div class="row"><span>Envío</span><span class="muted">Se calcula en el checkout</span></div>`}
     <div class="row total"><span>Subtotal</span><span class="price">${money(sub)}</span></div>
     <a href="#/checkout" class="btn block" onclick="closeCart()">Finalizar compra</a>`;
 }
@@ -79,12 +84,17 @@ window.chQty = (idx, d) => {
   if (location.hash.startsWith('#/checkout')) route();
 };
 function openCart() { $('#drawer').classList.add('show'); $('#overlay').classList.add('show'); }
-window.closeCart = function () { $('#drawer').classList.remove('show'); $('#mobileNav').classList.remove('show'); $('#overlay').classList.remove('show'); };
+window.closeCart = function () { $('#drawer').classList.remove('show'); $('#mobileNav').classList.remove('show'); $('#overlay').classList.remove('show'); $('#menuBtn').setAttribute('aria-expanded', 'false'); };
 $('#cartBtn').onclick = openCart;
 $('#closeCart').onclick = closeCart;
 $('#overlay').onclick = closeCart;
-$('#menuBtn').onclick = () => { $('#mobileNav').classList.add('show'); $('#overlay').classList.add('show'); };
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeCart(); document.querySelector('.lightbox')?.remove(); } });
+$('#menuBtn').onclick = () => { $('#mobileNav').classList.add('show'); $('#overlay').classList.add('show'); $('#menuBtn').setAttribute('aria-expanded', 'true'); };
+// Buscador: se abre debajo del encabezado
+const closeSearch = () => $('#searchBar').classList.remove('show');
+$('#searchBtn').onclick = () => { const b = $('#searchBar'); b.classList.toggle('show'); if (b.classList.contains('show')) setTimeout(() => $('#searchInput').focus(), 50); };
+$('#searchClose').onclick = closeSearch;
+$('#searchBar').onsubmit = e => { e.preventDefault(); const q = $('#searchInput').value.trim(); closeSearch(); location.hash = '#/tienda' + (q ? '?q=' + encodeURIComponent(q) : ''); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeCart(); closeSearch(); document.querySelector('.lightbox')?.remove(); } });
 
 // ---------- Componentes ----------
 function priceHtml(p) {
@@ -120,7 +130,7 @@ window.quickAdd = (id, variant) => {
 // ---------- Páginas ----------
 function home() {
   const s = STORE.settings;
-  const featured = PRODUCTS.slice(0, 8);
+  const featured = PRODUCTS.slice().sort((a, b) => b.id - a.id).slice(0, 8);
   const imgs = PRODUCTS.flatMap(p => p.images).filter(Boolean);
   const cats = STORE.categories.filter(c => PRODUCTS.some(p => p.category_slug === c.slug)).slice(0, 2);
   let banners = [];
@@ -134,7 +144,7 @@ function home() {
         <a href="#/tienda" class="btn light panel-cta">Ver colección</a>
       </div>`).join('')}
     </section>
-    <div class="section-head"><h2>Nuevos ingresos</h2><a href="#/tienda">Ver todo</a></div>
+    <div class="section-head"><h2>New In</h2><a href="#/tienda/new-in">Ver todo</a></div>
     <section class="grid">${featured.map(card).join('') || '<div class="empty">Pronto verás productos aquí.</div>'}</section>
     ${cats.length === 2 ? `<section class="split" style="margin-top:40px">${cats.map(c => {
       const p = PRODUCTS.find(p => p.category_slug === c.slug);
@@ -403,24 +413,29 @@ function sandIntro() {
 
 function catalog(catSlug) {
   const cat = STORE.categories.find(c => c.slug === catSlug);
+  const newIn = catSlug === 'new-in';
+  const parent = cat ? (cat.parent_id ? STORE.categories.find(c => c.id === cat.parent_id) : cat) : null;
+  const kids = parent ? childCats(parent.id) : [];
   const params = new URLSearchParams(location.hash.split('?')[1] || '');
   const sort = params.get('orden') || 'destacados';
   const q = (params.get('q') || '').toLowerCase();
   const onlySale = catSlug === 'sale';
-  let list = PRODUCTS.filter(p => (!cat || p.category_slug === cat.slug) && (!onlySale || (p.compare_price > p.price)) && (!q || p.name.toLowerCase().includes(q)));
+  let list = PRODUCTS.filter(p => (!cat || inCat(p, cat)) && (!onlySale || (p.compare_price > p.price)) && (!q || p.name.toLowerCase().includes(q) || (p.category_name || '').toLowerCase().includes(q)));
+  if (newIn) list = list.slice().sort((a, b) => b.id - a.id).slice(0, NEW_IN);
   if (sort === 'menor') list.sort((a, b) => a.price - b.price);
   if (sort === 'mayor') list.sort((a, b) => b.price - a.price);
   if (sort === 'nuevos') list.sort((a, b) => b.id - a.id);
-  const title = onlySale ? 'Sale' : cat ? cat.name : 'Tienda';
+  const title = onlySale ? 'Sale' : newIn ? 'New In' : cat ? cat.name : q ? T(`Resultados para “${q}”`, `Resultados para “${q}”`) : 'Tienda';
   const base = '#/tienda' + (catSlug ? '/' + catSlug : '');
   app.innerHTML = `
-    <div class="catalog-top"><div class="crumbs"><a href="#/">Inicio</a> · <a href="#/tienda">Tienda</a>${cat ? ' · ' + esc(cat.name) : ''}</div>
+    <div class="catalog-top"><div class="crumbs"><a href="#/">Inicio</a> · <a href="#/tienda">Tienda</a>${parent && parent !== cat ? ` · <a href="#/tienda/${esc(parent.slug)}">${esc(parent.name)}</a>` : ''}${cat ? ' · ' + esc(cat.name) : newIn ? ' · New In' : ''}</div>
       <h1>${esc(title)}</h1></div>
     <div class="toolbar">
       <div class="chips">
-        <a class="chip ${!catSlug ? 'active' : ''}" href="#/tienda">Todo</a>
-        ${STORE.categories.map(c => `<a class="chip ${c.slug === catSlug ? 'active' : ''}" href="#/tienda/${esc(c.slug)}">${esc(c.name)}</a>`).join('')}
-        ${PRODUCTS.some(p => p.compare_price > p.price) ? `<a class="chip ${onlySale ? 'active' : ''}" href="#/tienda/sale">Sale</a>` : ''}
+        ${kids.length ? `<a class="chip ${cat === parent ? 'active' : ''}" href="#/tienda/${esc(parent.slug)}">${T('Toda la colección', 'Toda la colección')}</a>
+          ${kids.map(c => `<a class="chip ${c.slug === catSlug ? 'active' : ''}" href="#/tienda/${esc(c.slug)}">${esc(c.name)}</a>`).join('')}`
+        : `<a class="chip ${!catSlug ? 'active' : ''}" href="#/tienda">Todo</a>
+          ${menuLinks().map(([h, n]) => `<a class="chip ${location.hash.split('?')[0] === h ? 'active' : ''}" href="${esc(h)}">${esc(n)}</a>`).join('')}`}
       </div>
       <div style="display:flex;gap:8px;align-items:center">
         <span class="muted">Resultados [${list.length}]</span>
@@ -432,7 +447,7 @@ function catalog(catSlug) {
       </div>
     </div>
     <section class="grid">${list.map(card).join('')}</section>
-    ${list.length ? '' : '<div class="empty">No encontramos productos.</div>'}`;
+    ${list.length ? '' : `<div class="empty">${cat || newIn ? T('Pronto vas a ver piezas acá.', 'Pronto verás piezas aquí.') : 'No encontramos productos.'}</div>`}`;
   const go = () => {
     const p = new URLSearchParams();
     if ($('#sort').value !== 'destacados') p.set('orden', $('#sort').value);
@@ -550,6 +565,48 @@ async function product(slug) {
   drawGallery(); drawOpts(); drawBuy();
 }
 
+// ---------- Gift card ----------
+function giftCard() {
+  const amounts = STORE.settings.gift_amounts || [];
+  if (!amounts.length) return notFound();
+  document.title = 'Gift Card · Juana Love Macramé';
+  let amount = amounts[Math.min(1, amounts.length - 1)];
+  app.innerHTML = `
+    <section class="gc-page">
+      <div class="gc-visual"><div class="gc-card" id="gcCard"><span class="gc-logo">Juana Love<i>macrame</i></span><span class="gc-label">Gift Card</span><b id="gcAmount"></b></div></div>
+      <div class="gc-info">
+        <div class="crumbs"><a href="#/">Inicio</a> · Gift Card</div>
+        <h1>Gift Card</h1>
+        <p class="muted" style="margin:10px 0 22px">${T('Regalá una pieza tejida a mano. Quien la recibe elige lo que más le guste en la tienda.', 'Regala una pieza tejida a mano. Quien la recibe elige lo que más le guste en la tienda.')}</p>
+        <div class="sizes-label">Monto</div>
+        <div class="sizes gc-amounts">${amounts.map(a => `<button type="button" class="size" data-a="${a}">${money(a)}</button>`).join('')}</div>
+        <div class="fields" style="margin-top:20px">
+          <div class="field full"><label>${T('Para (nombre de quien la recibe)', 'Para (nombre de quien la recibe)')}</label><input id="gcTo" maxlength="120"></div>
+          <div class="field full"><label>${T('Email de quien la recibe (opcional)', 'Email de quien la recibe (opcional)')}</label><input id="gcEmail" type="email" maxlength="120"></div>
+          <div class="field full"><label>Mensaje (opcional)</label><textarea id="gcMsg" rows="3" maxlength="300"></textarea></div>
+        </div>
+        <button class="btn block" id="gcAdd" style="margin-top:18px">Agregar al carrito</button>
+        <ul class="gc-notes">
+          <li>${T('Es digital: cuando se confirma el pago te mandamos el código por email o WhatsApp.', 'Es digital: cuando se confirma el pago te enviamos el código por email o WhatsApp.')}</li>
+          <li>${T('Se usa en la tienda poniendo el código al finalizar la compra. Si sobra saldo, queda para la próxima.', 'Se usa en la tienda poniendo el código al finalizar la compra. Si sobra saldo, queda para la próxima.')}</li>
+          <li>${T('Vale para compras en Argentina, en pesos.', 'Vale para compras en Europa, en euros.')}</li>
+        </ul>
+      </div>
+    </section>`;
+  const draw = () => {
+    $('#gcAmount').textContent = money(amount);
+    app.querySelectorAll('[data-a]').forEach(b => b.classList.toggle('active', Number(b.dataset.a) === amount));
+  };
+  app.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { amount = Number(b.dataset.a); draw(); });
+  draw();
+  $('#gcAdd').onclick = () => {
+    const email = $('#gcEmail').value.trim();
+    if (email && !/^\S+@\S+\.\S+$/.test(email)) return toast(T('Revisá el email', 'Revisa el email'));
+    cart.push({ product_id: 0, gift: { amount, to: $('#gcTo').value.trim(), email, message: $('#gcMsg').value.trim() }, key: 'g' + Date.now(), slug: '', name: 'Gift Card', price: amount, image: '', variant: '', qty: 1, max: 1, stock: null });
+    saveCart(); openCart();
+  };
+}
+
 const PAY_LABEL = { paypal: 'PayPal', bizum: 'Bizum', transferencia: 'Transferencia bancaria', efectivo: 'Efectivo', mercadopago: 'Mercado Pago' };
 const payHint = m => ({
   paypal: 'Tarjeta o cuenta PayPal. El pago se confirma al instante.',
@@ -564,7 +621,9 @@ function checkout() {
   if (!cart.length) { app.innerHTML = `<div class="done"><h1>Tu carrito está vacío</h1><p style="margin:20px 0">${T("Agregá algo lindo antes de finalizar.", "Añade algo bonito antes de finalizar.")}</p><a class="btn" href="#/tienda">Ir a la tienda</a></div>`; return; }
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('jl_customer') || '{}'); } catch {}
-  let ship = saved.shipping_method === 'recogida' ? 'recogida' : 'envio';
+  const digital = cartDigital();
+  let ship = digital ? 'digital' : saved.shipping_method === 'recogida' ? 'recogida' : 'envio';
+  let gift = null; // gift card aplicada: { code, balance }
   let pay = pays.includes(saved.payment_method) ? saved.payment_method : pays[0];
   const disc = Number(s.transfer_discount || 0);
   app.innerHTML = `
@@ -578,6 +637,7 @@ function checkout() {
           <div class="field"><label>Teléfono / WhatsApp *</label><input name="customer_phone" type="tel" required autocomplete="tel" placeholder="${T('11 1234 5678', '+34 600 000 000')}"></div>
           <div class="field"><label>${T('DNI (opcional)', 'DNI / NIE (opcional)')}</label><input name="customer_dni"></div>
         </div>
+        <div id="shipSec" ${digital ? 'style="display:none"' : ''}>
         <h3>2. Entrega</h3>
         <label class="opt" data-ship="envio"><input type="radio" name="shipping_method" value="envio"><div><b>Envío a domicilio</b><small>${T('A todo el país', 'Dentro de España')} · ${esc(s.shipping_days)}</small></div><span class="r" id="shipPrice"></span></label>
         <label class="opt" data-ship="recogida"><input type="radio" name="shipping_method" value="recogida"><div><b>${T('Retiro en persona', 'Recogida en persona')}</b><small>${esc(s.pickup_address)}</small></div><span class="r">Gratis</span></label>
@@ -587,15 +647,20 @@ function checkout() {
           <div class="field"><label>Provincia *</label><input name="province" autocomplete="address-level1"></div>
           <div class="field"><label>Código postal *</label><input name="zip" inputmode="numeric" autocomplete="postal-code" maxlength="${T(8, 5)}"></div>
         </div>
-        <h3>3. Pago</h3>
+        </div>
+        ${digital ? `<div class="box" style="margin-top:22px">${T('Tu pedido es solo de gift cards: no hay envío. Te mandamos el código por email o WhatsApp cuando se confirma el pago.', 'Tu pedido es solo de gift cards: no hay envío. Te enviamos el código por email o WhatsApp cuando se confirma el pago.')}</div>` : ''}
+        <div id="paySec"><h3>${digital ? '2' : '3'}. Pago</h3>
         ${pays.map(m => `<label class="opt" data-pay="${m}"><input type="radio" name="payment_method" value="${m}"><div><b>${PAY_LABEL[m]}</b><small>${payHint(m)}</small></div>${m === 'transferencia' && disc ? `<span class="r" style="color:var(--oliva)">-${disc}%</span>` : ''}</label>`).join('') || `<p class="muted">${T('Todavía no hay medios de pago activos. Escribinos por WhatsApp.', 'Todavía no hay medios de pago activos. Escríbenos por WhatsApp.')}</p>`}
+        </div>
         <div class="field" style="margin-top:16px"><label>Notas para el pedido (opcional)</label><textarea name="notes" rows="2"></textarea></div>
         <label class="terms"><input type="checkbox" name="accept_terms"> <span>He leído y acepto la <a href="#/privacidad" target="_blank">política de privacidad</a> y las <a href="#/devoluciones" target="_blank">condiciones de compra y devoluciones</a>.</span></label>
         <div id="ckErr"></div>
       </div>
       <aside class="summary">
         <h3 style="margin-top:0">Resumen</h3>
-        ${cart.map(i => `<div class="citem"><img src="${esc(i.image)}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="var">${esc(i.vlabel || 'Talla')}: ${esc(i.variant)}</div>` : ''}<div class="var">x${i.qty}</div>${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}</div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
+        ${cart.map(i => `<div class="citem">${i.gift ? giftThumb(i.price) : `<img src="${esc(i.image)}" alt="">`}<div>${esc(i.name)}${i.variant ? `<div class="var">${esc(i.vlabel || 'Talla')}: ${esc(i.variant)}</div>` : ''}<div class="var">x${i.qty}</div>${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}</div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
+        <div class="gc-apply"><input id="gcCode" placeholder="${T('¿Tenés una gift card? Código', '¿Tienes una gift card? Código')}" autocomplete="off"><button type="button" class="btn ghost" id="gcApply">Aplicar</button></div>
+        <div id="gcInfo"></div>
         <div style="margin-top:16px" id="totals"></div>
         <button class="btn block" id="payBtn" type="submit">Confirmar pedido</button>
         <p class="muted" style="font-size:12px;margin-top:10px">Reservamos tus productos al confirmar. ${T('Precios finales.', 'Precios con IVA incluido.')}</p>
@@ -605,25 +670,47 @@ function checkout() {
   for (const [k, v] of Object.entries(saved)) if (f.elements[k] && f.elements[k].type !== 'radio' && f.elements[k].type !== 'checkbox') f.elements[k].value = v;
   const calc = () => {
     if (pay === 'efectivo' && ship !== 'recogida') pay = pays.find(m => m !== 'efectivo');
-    const sub = cartSubtotal();
+    const sub = cartSubtotal(), phys = physicalSubtotal();
     const free = Number(s.free_shipping_from || 0);
-    const shipCost = ship === 'envio' ? (free && sub >= free ? 0 : Number(s.shipping_cost || 0)) : 0;
-    const d = pay === 'transferencia' ? Math.round(sub * disc) / 100 : 0;
-    $('#shipPrice').textContent = free && sub >= free ? 'Gratis' : money(s.shipping_cost);
+    const shipCost = ship === 'envio' ? (free && phys >= free ? 0 : Number(s.shipping_cost || 0)) : 0;
+    let d = pay === 'transferencia' ? Math.round(phys * disc) / 100 : 0;
+    // misma cuenta que el servidor: si la gift card cubre todo, no hay descuento ni pago
+    let ga = 0;
+    if (gift) { if (gift.balance >= sub + shipCost) { d = 0; ga = sub + shipCost; } else ga = Math.min(gift.balance, sub - d + shipCost); }
+    const total = Math.max(0, Math.round((sub - d + shipCost - ga) * 100) / 100);
+    covered = !!gift && total === 0;
+    $('#shipPrice').textContent = free && phys >= free ? 'Gratis' : money(s.shipping_cost);
     $('#totals').innerHTML = `<div class="row"><span>Subtotal</span><span class="price">${money(sub)}</span></div>
       ${d ? `<div class="row" style="color:var(--oliva)"><span>Descuento transferencia</span><span>−${money(d)}</span></div>` : ''}
-      <div class="row"><span>Envío</span><span>${shipCost ? money(shipCost) : 'Gratis'}</span></div>
-      <div class="row total"><span>Total</span><span class="price">${money(sub - d + shipCost)}</span></div>`;
+      ${digital ? '' : `<div class="row"><span>Envío</span><span>${shipCost ? money(shipCost) : 'Gratis'}</span></div>`}
+      ${ga ? `<div class="row" style="color:var(--oliva)"><span>Gift card ${esc(gift.code)}</span><span>−${money(ga)}</span></div>` : ''}
+      <div class="row total"><span>Total</span><span class="price">${money(total)}</span></div>`;
+    $('#paySec').style.display = covered ? 'none' : '';
     $('#addr').style.display = ship === 'envio' ? '' : 'none';
     f.querySelectorAll('[data-ship]').forEach(o => { o.classList.toggle('active', o.dataset.ship === ship); o.querySelector('input').checked = o.dataset.ship === ship; });
     f.querySelectorAll('[data-pay]').forEach(o => {
       const dis = o.dataset.pay === 'efectivo' && ship !== 'recogida';
       o.style.opacity = dis ? .45 : 1; o.querySelector('input').disabled = dis;
+      o.style.display = digital && o.dataset.pay === 'efectivo' ? 'none' : '';
       o.classList.toggle('active', o.dataset.pay === pay); o.querySelector('input').checked = o.dataset.pay === pay;
     });
   };
   f.querySelectorAll('[data-ship] input').forEach(i => i.onchange = () => { ship = i.value; calc(); });
   f.querySelectorAll('[data-pay] input').forEach(i => i.onchange = () => { pay = i.value; calc(); });
+  let covered = false;
+  $('#gcApply').onclick = async () => {
+    const code = $('#gcCode').value.trim();
+    if (gift) { gift = null; $('#gcCode').value = ''; $('#gcCode').disabled = false; $('#gcApply').textContent = 'Aplicar'; $('#gcInfo').innerHTML = ''; return calc(); }
+    if (!code) return;
+    $('#gcApply').disabled = true;
+    try {
+      gift = await api('/api/giftcard/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code, region: REGION }) });
+      $('#gcInfo').innerHTML = `<p class="gc-ok">${T('Gift card aplicada', 'Gift card aplicada')} · ${T('saldo', 'saldo')} ${money(gift.balance)}</p>`;
+      $('#gcCode').value = gift.code; $('#gcCode').disabled = true; $('#gcApply').textContent = 'Quitar';
+    } catch (ex) { gift = null; $('#gcInfo').innerHTML = `<p class="gc-err">${esc(ex.message)}</p>`; }
+    $('#gcApply').disabled = false; calc();
+  };
+  $('#gcCode').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#gcApply').click(); } });
   calc();
   f.onsubmit = async e => {
     e.preventDefault();
@@ -633,12 +720,13 @@ function checkout() {
     if (!data.customer_name || !data.customer_email || !data.customer_phone) return err(T('Completá nombre, email y teléfono.', 'Completa nombre, email y teléfono.'));
     if (!/^\S+@\S+\.\S+$/.test(data.customer_email)) return err(T('Revisá el email.', 'Revisa el email.'));
     if (ship === 'envio' && !(data.address && data.city && data.province && data.zip)) return err(T('Completá la dirección de envío.', 'Completa la dirección de envío.'));
-    if (!pay) return err(T('Elegí un medio de pago.', 'Elige un medio de pago.'));
+    if (gift) data.gift_code = gift.code;
+    if (!pay && !covered) return err(T('Elegí un medio de pago.', 'Elige un medio de pago.'));
     if (!data.accept_terms) return err(T('Tenés que aceptar la política de privacidad y las condiciones de compra.', 'Tienes que aceptar la política de privacidad y las condiciones de compra.'));
     try { localStorage.setItem('jl_customer', JSON.stringify({ ...data, notes: '', accept_terms: '' })); } catch {}
     $('#payBtn').disabled = true; $('#payBtn').textContent = 'Procesando…';
     try {
-      const order = await api('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, region: REGION, items: cart.map(i => ({ product_id: i.product_id, variant: i.variant, qty: i.qty })) }) });
+      const order = await api('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, region: REGION, items: cart.map(i => i.gift ? { gift: i.gift } : { product_id: i.product_id, variant: i.variant, qty: i.qty }) }) });
       cart = []; saveCart();
       try { sessionStorage.setItem('jl_last_order', JSON.stringify(order)); } catch {}
       window.__lastOrder = order;
@@ -658,7 +746,7 @@ function thanks() {
   const ref = `Pedido ${o.number}`;
   const msg = `¡Hola! Hice el pedido #${o.number} por ${money(o.total)} a nombre de ${o.name}.` + (['transferencia', 'bizum', 'mercadopago'].includes(p.method) && !paid ? ' Te envío el comprobante.' : '');
   let box = '';
-  if (paid) box = `<p><b>¡Pago recibido!</b> Ya estamos preparando tu pedido. Te escribiremos por WhatsApp o email.</p>`;
+  if (paid) box = `<p><b>${p.method === 'giftcard' ? T('¡Listo! Tu gift card cubrió todo el pedido.', '¡Listo! Tu gift card cubrió todo el pedido.') : '¡Pago recibido!'}</b> Ya estamos preparando tu pedido. ${T('Te vamos a escribir', 'Te escribiremos')} por WhatsApp o email.</p>`;
   else if (p.method === 'paypal') box = `<p><b>Paga ${money(o.total)} con PayPal</b> para confirmar tu pedido:</p><div id="ppBox" style="margin-top:14px;max-width:420px"></div><div id="ppErr"></div>`;
   else if (p.method === 'bizum') box = `<p><b>Envía ${money(o.total)} por Bizum a:</b></p>
     <p>Teléfono: <b>${esc(p.bizum_phone || 'te lo enviamos por WhatsApp')}</b> ${p.bizum_phone ? copyBtn(p.bizum_phone, 'Número copiado') : ''}</p>
@@ -682,7 +770,9 @@ function thanks() {
   app.innerHTML = `<div class="done">
     <p class="muted">Pedido #${o.number}</p>
     <h1>¡Gracias, ${esc(String(o.name).split(' ')[0])}!</h1>
-    <p style="margin-top:16px">${T('Recibimos tu pedido y reservamos tus productos.', 'Hemos recibido tu pedido y reservado tus productos.')}</p>
+    <p style="margin-top:16px">${o.digital ? T('Recibimos tu pedido.', 'Hemos recibido tu pedido.') : T('Recibimos tu pedido y reservamos tus productos.', 'Hemos recibido tu pedido y reservado tus productos.')}</p>
+    ${(o.items || []).some(i => i.gift) ? `<div class="box" style="text-align:left"><b>Gift card${(o.items || []).filter(i => i.gift).length > 1 ? 's' : ''}:</b> ${T('cuando se confirme el pago te mandamos el código por email o WhatsApp para que se lo regales.', 'cuando se confirme el pago te enviamos el código por email o WhatsApp para que se lo regales.')}</div>` : ''}
+    ${o.gift_applied ? `<p class="muted">${T('Usaste', 'Usaste')} ${money(o.gift_applied)} ${T('de tu gift card.', 'de tu gift card.')}</p>` : ''}
     ${(o.items || []).some(i => i.made_to_order) ? `<div class="box mto-box" style="text-align:left"><b>Tu pedido incluye piezas por encargo.</b> ${T('Las empezamos a tejer cuando se acredita el pago', 'Las empezamos a tejer cuando se confirma el pago')}${[...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].length ? ` y están listas en aprox. ${esc([...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].join(' / '))}` : ''}; después se envían (${esc(STORE.settings.shipping_days)}). ${T('Te avisamos cuando salgan.', 'Te avisamos cuando salgan.')}</div>` : ''}
     <div class="box">${box}</div>
     <a class="btn ${p.method === 'paypal' && !paid ? 'ghost' : ''}" target="_blank" rel="noopener" href="https://wa.me/${esc(o.whatsapp)}?text=${encodeURIComponent(msg)}">Escribir por WhatsApp</a>
@@ -827,19 +917,54 @@ function regret() {
 }
 function notFound() { app.innerHTML = `<div class="done"><h1>No encontrado</h1><p style="margin:20px 0">Esta página no existe.</p><a class="btn" href="#/">Volver al inicio</a></div>`; }
 
+// ---------- Menú y categorías ----------
+const topCats = () => STORE.categories.filter(c => !c.parent_id);
+const childCats = id => STORE.categories.filter(c => c.parent_id === id);
+const inCat = (p, c) => p.category_slug === c.slug || p.category_parent_slug === c.slug;
+const hasSale = () => PRODUCTS.some(p => p.compare_price > p.price);
+const giftOn = () => (STORE.settings.gift_amounts || []).length > 0;
+const NEW_IN = 12; // New In: los últimos productos cargados
+function menuLinks() {
+  const l = [['#/tienda/new-in', 'New In']];
+  for (const c of topCats()) l.push(['#/tienda/' + c.slug, c.name, childCats(c.id)]);
+  if (giftOn()) l.push(['#/gift-card', 'Gift Card']);
+  if (hasSale()) l.push(['#/tienda/sale', 'Sale']);
+  return l;
+}
+function buildMenu() {
+  const r = REGION, ig = $('#igLink').href;
+  const links = menuLinks();
+  $('#mobileNav').innerHTML = `
+    <div class="mn-head"><span class="mn-title">Menú</span><button class="hlink" onclick="closeCart()">Cerrar</button></div>
+    <nav class="mn-main">${links.map(([h, n, kids]) => kids && kids.length
+      ? `<details class="mn-group"><summary>${esc(n)}<span class="mn-plus" aria-hidden="true"></span></summary>
+          <div class="mn-sub"><a href="${esc(h)}">${T('Ver toda la colección', 'Ver toda la colección')}</a>${kids.map(k => `<a href="#/tienda/${esc(k.slug)}">${esc(k.name)}</a>`).join('')}</div></details>`
+      : `<a href="${esc(h)}">${esc(n)}</a>`).join('')}
+      <a href="#/tienda" class="mn-all">${T('Ver toda la tienda', 'Ver toda la tienda')}</a></nav>
+    <div class="mn-foot">
+      <a href="#/ayuda">${T('Envíos y pagos', 'Envíos y pagos')}</a><a href="#/nosotras">Nosotras</a>
+      <a href="${esc(ig)}" target="_blank" rel="noopener">Instagram</a>
+      ${regionCodes().length > 1 ? `<a href="#" onclick="changeRegion();return false">${r === 'ar' ? 'Argentina · cambiar' : 'Europa · cambiar'}</a>` : ''}
+    </div>`;
+  $('#mobileNav').querySelectorAll('a[href^="#"]').forEach(a => a.addEventListener('click', () => closeCart()));
+  $('#fCats').innerHTML = links.map(([h, n]) => `<a href="${esc(h)}">${esc(n)}</a>`).join('');
+}
+
 // ---------- Router ----------
 function route() {
   window.onCartChange = null;
   const h = (location.hash || '#/').slice(1).split('?')[0];
   const parts = h.split('/').filter(Boolean);
   document.title = 'Juana Love Macramé';
-  document.querySelectorAll('.nav a').forEach(a => a.classList.toggle('active', location.hash.startsWith(a.getAttribute('href')) && a.getAttribute('href') !== '#/'));
+  document.querySelectorAll('#mobileNav .mn-main a').forEach(a => a.classList.toggle('active', (location.hash.split('?')[0] || '#/') === a.getAttribute('href')));
+  closeSearch();
   window.scrollTo(0, 0);
   closeCart();
   if (!parts.length) return home();
   if (parts[0] === 'tienda') return catalog(parts[1]);
   if (parts[0] === 'producto') return product(decodeURIComponent(parts[1] || ''));
   if (parts[0] === 'checkout') return checkout();
+  if (parts[0] === 'gift-card') return giftCard();
   if (parts[0] === 'gracias') return thanks();
   if (parts[0] === 'ayuda') return help();
   if (parts[0] === 'nosotras') return about();
@@ -908,7 +1033,8 @@ function applyRegion(r) {
   let cartRegion = null; try { cartRegion = localStorage.getItem('jl_cart_region'); } catch {}
   if (cartRegion && cartRegion !== r) cart = [];
   try { localStorage.setItem('jl_cart_region', r); } catch {}
-  cart = cart.filter(i => PRODUCTS.some(p => p.id === i.product_id)).map(i => { const p = PRODUCTS.find(p => p.id === i.product_id), stock = stockFor(p, i.variant);
+  const giftOk = STORE.settings.gift_amounts || [];
+  cart = cart.filter(i => i.gift ? giftOk.includes(i.price) : PRODUCTS.some(p => p.id === i.product_id)).map(i => { if (i.gift) return i; const p = PRODUCTS.find(p => p.id === i.product_id), stock = stockFor(p, i.variant);
     return { ...i, price: p.price, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '', max: p.made_to_order || stock == null ? 20 : stock }; });
   localStorage.setItem('jl_cart', JSON.stringify(cart));
   const s = STORE.settings;
@@ -916,12 +1042,7 @@ function applyRegion(r) {
   $('#regionBtn').innerHTML = regionCodes().length > 1 ? `<span class="rb-code">${r === 'ar' ? 'AR' : 'EU'}</span><span class="hide-sm">${r === 'ar' ? 'Argentina' : 'Europa'}</span>` : '';
   $('#arrepLink').innerHTML = r === 'ar' ? ' · <a href="#/arrepentimiento">Botón de arrepentimiento</a>' : '';
   $('#fWa').innerHTML = s.whatsapp ? `<a href="https://wa.me/${esc(s.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : '';
-  const navCats = STORE.categories.filter(c => PRODUCTS.some(p => p.category_slug === c.slug));
-  const links = [['#/tienda', 'Tienda'], ...navCats.slice(0, 4).map(c => ['#/tienda/' + c.slug, c.name])];
-  if (PRODUCTS.some(p => p.compare_price > p.price)) links.push(['#/tienda/sale', 'Sale']);
-  $('#nav').innerHTML = links.map(([h, n]) => `<a href="${esc(h)}">${esc(n)}</a>`).join('');
-  $('#mobileNav').innerHTML = `<a href="#/">Inicio</a>` + links.map(([h, n]) => `<a href="${esc(h)}">${esc(n)}</a>`).join('') + `<a href="#/ayuda">Ayuda</a>` + (regionCodes().length > 1 ? `<a href="#" onclick="changeRegion();return false">Cambiar región (${r === 'ar' ? 'Argentina' : 'Europa'})</a>` : '');
-  $('#fCats').innerHTML = links.map(([h, n]) => `<a href="${esc(h)}">${esc(n)}</a>`).join('');
+  buildMenu();
   renderCart();
 }
 window.changeRegion = async () => {

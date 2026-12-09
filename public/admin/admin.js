@@ -33,7 +33,10 @@ function confirmBox(title, text, okLabel = 'Confirmar', danger = false) {
 
 const PAY = { pendiente: ['Pago pendiente', 'warn'], pagado: ['Pagado', 'ok'], reembolsado: ['Reembolsado', 'neutral'] };
 const SHIP = { sin_preparar: ['Por preparar', 'neutral'], preparado: ['Preparado', 'info'], enviado: ['Enviado', 'info'], entregado: ['Entregado', 'ok'] };
-const PM = { paypal: 'PayPal', bizum: 'Bizum', transferencia: 'Transferencia', efectivo: 'Efectivo', mercadopago: 'Mercado Pago' };
+const PM = { paypal: 'PayPal', bizum: 'Bizum', transferencia: 'Transferencia', efectivo: 'Efectivo', mercadopago: 'Mercado Pago', giftcard: 'Gift card' };
+// Categorías ordenadas: cada principal seguida de sus subcategorías
+const catTree = cats => cats.filter(c => !c.parent_id).flatMap(c => [c, ...cats.filter(k => k.parent_id === c.id)]).concat(cats.filter(c => c.parent_id && !cats.some(x => x.id === c.parent_id)));
+const catLabel = (cats, c) => { const p = c.parent_id && cats.find(x => x.id === c.parent_id); return p ? `${p.name} › ${c.name}` : c.name; };
 const tag = ([l, c]) => `<span class="tag ${c}">${esc(l)}</span>`;
 
 // ---------- Login ----------
@@ -210,7 +213,7 @@ async function productForm(id) {
           <div class="check"><span>Destacado en el inicio</span><label class="switch"><input type="checkbox" name="featured" ${st.featured ? 'checked' : ''}><span></span></label></div>
         </div>
         <div class="card"><h2>Categoría</h2>
-          <div class="f"><select name="category_id"><option value="">Sin categoría</option>${cats.map(c => `<option value="${c.id}" ${c.id == st.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+          <div class="f"><select name="category_id"><option value="">Sin categoría</option>${catTree(cats).map(c => `<option value="${c.id}" ${c.id == st.category_id ? 'selected' : ''}>${esc(catLabel(cats, c))}</option>`).join('')}</select>
           <div class="hint"><a href="#/categorias" style="text-decoration:underline">Administrar categorías</a></div></div>
         </div>
       </div>
@@ -360,17 +363,58 @@ async function inventory() {
 async function categories() {
   setNav('categorias', '<a href="#/productos">Productos</a> / Categorías');
   const cats = await api('/api/admin/categories');
+  const tops = cats.filter(c => !c.parent_id);
+  const parentSel = (c, id = '') => `<select ${id ? `id="${id}"` : `data-parent="${c.id}"`} class="catsel"><option value="">Principal (en el menú)</option>${tops.filter(t => !c || t.id !== c.id).map(t => `<option value="${t.id}" ${c && c.parent_id === t.id ? 'selected' : ''}>Dentro de ${esc(t.name)}</option>`).join('')}</select>`;
   view.innerHTML = `<div class="ph"><h1>Categorías</h1></div>
-    <div class="card"><form id="cf" style="display:flex;gap:8px"><input id="cn" placeholder="Nueva categoría (ej: Polleras)" style="flex:1;padding:10px 12px;border:1px solid var(--line);border-radius:8px"><button class="btn primary">Agregar</button></form></div>
-    <div class="tablewrap"><table><thead><tr><th>Nombre</th><th>Productos</th><th></th></tr></thead><tbody>
-    ${cats.map(c => `<tr><td><input value="${esc(c.name)}" data-id="${c.id}" style="padding:8px 10px;border:1px solid transparent;border-radius:8px;width:100%;max-width:320px" onfocus="this.style.borderColor='var(--line)'" onblur="this.style.borderColor='transparent'"></td><td>${c.count}</td>
+    <div class="card"><form id="cf" class="catform"><input id="cn" placeholder="Nueva categoría (ej: Faldas)">${parentSel(null, 'cp')}<button class="btn primary">Agregar</button></form>
+      <div class="hint" style="margin-top:10px">Las <b>principales</b> aparecen en el menú de la tienda. Las que están <b>dentro de</b> otra se despliegan adentro (por ejemplo, Colección 2026 › Tops). "New In" y "Gift Card" aparecen solos.</div></div>
+    <div class="tablewrap"><table><thead><tr><th>Nombre</th><th>Ubicación</th><th>Productos</th><th></th></tr></thead><tbody>
+    ${catTree(cats).map(c => `<tr><td style="${c.parent_id ? 'padding-left:34px' : ''}">${c.parent_id ? '<span class="muted">↳ </span>' : ''}<input value="${esc(c.name)}" data-id="${c.id}" style="padding:8px 10px;border:1px solid transparent;border-radius:8px;width:100%;max-width:280px;${c.parent_id ? '' : 'font-weight:600'}" onfocus="this.style.borderColor='var(--line)'" onblur="this.style.borderColor='transparent'"></td>
+      <td>${cats.some(k => k.parent_id === c.id) ? '<span class="muted" style="font-size:13px">Principal · tiene subcategorías</span>' : parentSel(c)}</td><td>${c.count}</td>
       <td style="text-align:right"><button class="btn sm danger" data-del="${c.id}">Borrar</button></td></tr>`).join('')}
     </tbody></table>${cats.length ? '' : '<div class="empty">Todavía no hay categorías.</div>'}</div>`;
-  $('#cf').onsubmit = async e => { e.preventDefault(); if (!$('#cn').value.trim()) return; await api('/api/admin/categories', { method: 'POST', body: { name: $('#cn').value } }); toast('Categoría creada'); categories(); };
+  $('#cf').onsubmit = async e => { e.preventDefault(); if (!$('#cn').value.trim()) return; await api('/api/admin/categories', { method: 'POST', body: { name: $('#cn').value, parent_id: $('#cp').value } }); toast('Categoría creada'); categories(); };
   view.querySelectorAll('input[data-id]').forEach(i => i.onchange = async () => { await api('/api/admin/categories/' + i.dataset.id, { method: 'PUT', body: { name: i.value } }); toast('Nombre actualizado'); });
+  view.querySelectorAll('[data-parent]').forEach(sel => sel.onchange = async () => {
+    const c = cats.find(x => x.id === Number(sel.dataset.parent));
+    try { await api('/api/admin/categories/' + c.id, { method: 'PUT', body: { name: c.name, parent_id: sel.value } }); toast('Ubicación actualizada'); } catch (ex) { toast(ex.message); }
+    categories();
+  });
   view.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (!await confirmBox('¿Borrar categoría?', 'Los productos de esta categoría quedan sin categoría (no se borran).', 'Borrar', true)) return;
+    if (!await confirmBox('¿Borrar categoría?', 'Los productos de esta categoría quedan sin categoría (no se borran). Si tiene subcategorías, pasan a ser principales.', 'Borrar', true)) return;
     await api('/api/admin/categories/' + b.dataset.del, { method: 'DELETE' }); categories();
+  });
+}
+
+// ---------- Gift cards ----------
+const GSTATE = { activa: ['Activa', 'ok'], pendiente: ['Falta el pago', 'warn'], usada: ['Usada', 'neutral'], anulada: ['Anulada', 'bad'] };
+async function giftcards() {
+  setNav('giftcards', 'Gift cards');
+  const list = await api('/api/admin/giftcards');
+  const regs = REGIONS_ON;
+  view.innerHTML = `<div class="ph"><h1>Gift cards</h1></div>
+    <div class="card"><h2>Crear una gift card a mano <small>Para regalar, un sorteo o un cambio</small></h2>
+      <form id="gf" class="catform">
+        ${regs.length > 1 ? `<select id="gr">${regs.map(r => `<option value="${r}">${RG[r].name} (${RG[r].currency})</option>`).join('')}</select>` : `<input type="hidden" id="gr" value="${regs[0]}">`}
+        <input id="ga" type="number" min="1" step="any" placeholder="Monto" style="max-width:130px"><input id="gt" placeholder="Para (nombre, opcional)"><button class="btn primary">Crear</button>
+      </form>
+      <div class="hint" style="margin-top:10px">Las que se compran en la tienda aparecen solas acá y se activan cuando marcás el pago de esa venta como recibido. Los montos que se ofrecen se cambian en Configuración.</div></div>
+    <div class="tablewrap"><table><thead><tr><th>Código</th><th>Estado</th><th>Saldo</th><th class="hide-m">Para</th><th class="hide-m">Origen</th><th></th></tr></thead><tbody>
+    ${list.map(g => `<tr><td><b style="font-family:ui-monospace,monospace;letter-spacing:.04em">${esc(g.code)}</b> ${regs.length > 1 ? rtag(g.region) : ''}</td>
+      <td>${tag(GSTATE[g.state])}</td>
+      <td class="num">${money(g.balance, g.currency)} <span class="muted" style="font-size:12px">de ${money(g.amount, g.currency)}</span></td>
+      <td class="hide-m">${esc(g.to || '—')}</td>
+      <td class="hide-m">${g.order_number ? `<a href="#/ventas?q=${g.order_number}" style="text-decoration:underline">Venta #${g.order_number}</a>` : 'Creada a mano'}</td>
+      <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-copy="${esc(g.code)}">Copiar</button> <button class="btn sm danger" data-gdel="${esc(g.code)}">Borrar</button></td></tr>`).join('')}
+    </tbody></table>${list.length ? '' : '<div class="empty">Todavía no hay gift cards.</div>'}</div>`;
+  $('#gf').onsubmit = async e => {
+    e.preventDefault();
+    try { const g = await api('/api/admin/giftcards', { method: 'POST', body: { region: $('#gr').value, amount: $('#ga').value, to: $('#gt').value } }); toast('Gift card creada: ' + g.code); giftcards(); } catch (ex) { toast(ex.message); }
+  };
+  view.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText(b.dataset.copy); toast('Código copiado'); } catch { toast(b.dataset.copy); } });
+  view.querySelectorAll('[data-gdel]').forEach(b => b.onclick = async () => {
+    if (!await confirmBox('¿Borrar gift card?', 'El código deja de funcionar en la tienda.', 'Borrar', true)) return;
+    await api('/api/admin/giftcards/' + encodeURIComponent(b.dataset.gdel), { method: 'DELETE' }); giftcards();
   });
 }
 
@@ -403,7 +447,7 @@ async function orders() {
         <td><b>#${o.number}</b> ${REGIONS_ON.length > 1 ? rtag(o.region) : ''}</td><td class="num muted">${fdate(o.created_at, o.region || 'eu')}</td><td>${esc(o.customer_name)}</td><td class="num">${money(o.total, o.currency)}</td>
         <td class="hide-m">${o.items.reduce((a, i) => a + i.qty, 0)} u.${o.items.some(i => i.made_to_order) ? ' <span class="tag warn">Encargo</span>' : ''}</td>
         <td>${o.status === 'cancelada' ? tag(['Cancelada', 'bad']) : tag(PAY[o.payment_status])}</td>
-        <td class="hide-m">${o.shipping_method === 'recogida' ? tag(o.shipping_status === 'entregado' ? ['Recogido', 'ok'] : ['Recogida', 'neutral']) : tag(SHIP[o.shipping_status] || ['—', 'neutral'])}</td></tr>`).join('')}</tbody></table>`
+        <td class="hide-m">${o.shipping_method === 'digital' ? tag(['Digital', 'neutral']) : o.shipping_method === 'recogida' ? tag(o.shipping_status === 'entregado' ? ['Recogido', 'ok'] : ['Recogida', 'neutral']) : tag(SHIP[o.shipping_status] || ['—', 'neutral'])}</td></tr>`).join('')}</tbody></table>`
       : `<div class="empty"><b>${list.length ? 'No hay ventas en esta vista' : 'Todavía no hay ventas'}</b>${list.length ? '' : 'Compartí tu tienda para recibir las primeras 🙌'}</div>`;
   };
   view.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f; draw(); });
@@ -437,11 +481,12 @@ async function orderDetail(id) {
     <div class="two">
       <div>
         <div class="card order-items"><h2>Productos</h2>
-          ${o.items.map(i => `<div class="it"><img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="muted" style="font-size:13px">${i.variant.includes(' / ') ? 'Color / talle' : 'Variante'}: ${esc(i.variant)}</div>` : ''}${i.made_to_order ? `<div style="margin:3px 0"><span class="tag warn">Por encargo${i.mto_days ? ' · ' + esc(i.mto_days) : ''}</span></div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
+          ${o.items.map(i => `<div class="it">${i.gift ? '<div class="thumb gthumb">GIFT</div>' : `<img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt="">`}<div>${esc(i.name)}${i.gift ? `<div style="margin:4px 0"><b style="font-family:ui-monospace,monospace">${esc(i.gift_code)}</b> ${o.payment_status === 'pagado' && !cancelled ? tag(['Activa', 'ok']) : cancelled ? tag(['Anulada', 'bad']) : tag(['Se activa al marcar el pago', 'warn'])}</div>${i.gift_to ? `<div class="muted" style="font-size:13px">Para: ${esc(i.gift_to)}${i.gift_email ? ' · ' + esc(i.gift_email) : ''}</div>` : ''}${i.gift_message ? `<div class="muted" style="font-size:13px">Mensaje: “${esc(i.gift_message)}”</div>` : ''}` : ''}${i.variant ? `<div class="muted" style="font-size:13px">${i.variant.includes(' / ') ? 'Color / talle' : 'Variante'}: ${esc(i.variant)}</div>` : ''}${i.made_to_order ? `<div style="margin:3px 0"><span class="tag warn">Por encargo${i.mto_days ? ' · ' + esc(i.mto_days) : ''}</span></div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
           <div style="margin-top:12px">
             <div class="kv"><span class="muted">Subtotal</span><span class="num">${m(o.subtotal)}</span></div>
             ${o.discount ? `<div class="kv"><span class="muted">Descuento transferencia</span><span class="num">−${m(o.discount)}</span></div>` : ''}
-            <div class="kv"><span class="muted">Envío</span><span class="num">${o.shipping_cost ? m(o.shipping_cost) : 'Gratis'}</span></div>
+            ${o.shipping_method === 'digital' ? '' : `<div class="kv"><span class="muted">Envío</span><span class="num">${o.shipping_cost ? m(o.shipping_cost) : 'Gratis'}</span></div>`}
+            ${o.gift_applied ? `<div class="kv"><span class="muted">Pagado con gift card ${esc(o.gift_code)}</span><span class="num">−${m(o.gift_applied)}</span></div>` : ''}
             <div class="kv total"><span>Total</span><span class="num">${m(o.total)}</span></div>
           </div>
         </div>
@@ -454,7 +499,8 @@ async function orderDetail(id) {
             ${o.payment_status === 'pagado' ? `<button class="btn" data-set='{"payment_status":"reembolsado"}'>Marcar reembolsado</button>` : ''}
           </div>` : ''}
         </div>
-        <div class="card"><h2>${o.shipping_method === 'recogida' ? (o.region === 'ar' ? 'Retiro en persona' : 'Recogida en persona') : 'Envío'} ${tag(SHIP[o.shipping_status] || ['—', 'neutral'])}</h2>
+        ${o.shipping_method === 'digital' ? `<div class="card"><h2>Entrega digital</h2><p class="info-line">Solo gift cards: no hay nada que enviar. Cuando el pago esté recibido, mandá el código a la clienta.</p></div>` : ''}
+        <div class="card" ${o.shipping_method === 'digital' ? 'style="display:none"' : ''}><h2>${o.shipping_method === 'recogida' ? (o.region === 'ar' ? 'Retiro en persona' : 'Recogida en persona') : 'Envío'} ${tag(SHIP[o.shipping_status] || ['—', 'neutral'])}</h2>
           ${o.shipping_method === 'envio' ? `<p class="info-line">${esc(o.address)}<br>${esc(o.city)}, ${esc(o.province)} (${esc(o.zip)})</p>` : '<p class="info-line">Retira personalmente</p>'}
           ${!cancelled ? `<div class="steps">
             ${o.shipping_status === 'sin_preparar' ? `<button class="btn" data-set='{"shipping_status":"preparado"}'>Marcar como preparado</button>` : ''}
@@ -471,6 +517,7 @@ async function orderDetail(id) {
           ${o.customer_dni ? `<p class="info-line muted">DNI ${esc(o.customer_dni)}</p>` : ''}
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">
             <a class="btn" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Te escribo de Juana Love por tu compra #${o.number} 💛`)}">Escribir por WhatsApp</a>
+            ${o.payment_status === 'pagado' && !cancelled && o.items.some(i => i.gift) ? `<a class="btn primary" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Acá está tu gift card de Juana Love 🎁\n\n` + o.items.filter(i => i.gift).map(i => `${i.gift_to ? 'Para ' + i.gift_to + ': ' : ''}${i.gift_code} · ${m(i.price)}${i.gift_message ? '\n“' + i.gift_message + '”' : ''}`).join('\n\n') + `\n\nSe usa en la tienda poniendo el código al finalizar la compra. Si sobra saldo, queda para la próxima 💛`)}">Enviar gift card por WhatsApp</a>` : ''}
             ${o.payment_status === 'pagado' ? `<a class="btn" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Recibimos tu pago de la compra #${o.number}. ¡Gracias! Ya estamos preparando tu pedido 🧶`)}">Avisar pago recibido</a>` : `<a class="btn" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Te recuerdo que tu compra #${o.number} por ${m(o.total)} está pendiente de pago. Cualquier duda escribime 💛`)}">Recordar pago</a>`}
             ${o.shipping_status === 'enviado' ? `<a class="btn" target="_blank" rel="noopener" href="${wa(`Hola ${first}! Tu pedido #${o.number} ya fue despachado 📦. Número de seguimiento: `)}">Enviar seguimiento</a>` : ''}
           </div>
@@ -524,6 +571,11 @@ async function settings() {
         <div class="card"><h2>Productos sin stock</h2>
           ${SW('mto_all', 'Se pueden encargar', 'Cuando un producto (o una talla/color) se queda sin stock, la clienta lo puede encargar y se teje a pedido.')}
           ${F('mto_days', 'Demora hasta tenerlo listo', 'Ej: 10 a 15 días. A la clienta le aparece "Demora aprox. 10 a 15 días en estar lista y después se envía". Cada producto puede tener su propia demora.')}
+        </div>
+        <div class="card"><h2>Gift cards</h2>
+          ${SW('gift_on', 'Vender gift cards', 'Aparece "Gift Card" en el menú. Es digital: cuando marcás el pago, le mandás el código a la clienta.')}
+          <div class="f-row">${REGIONS_ON.includes('eu') ? F('gift_amounts', 'Montos en Europa (€)', 'Separados por coma. Ej: 50, 100, 150') : ''}${REGIONS_ON.includes('ar') ? F('ar_gift_amounts', 'Montos en Argentina ($)', 'Separados por coma. Ej: 30000, 60000, 100000') : ''}</div>
+          <div class="hint"><a href="#/giftcards" style="text-decoration:underline">Ver las gift cards vendidas y sus saldos</a></div>
         </div>
         <div class="card"><h2>Animación de entrada</h2>
           <div class="f"><select name="intro_style">${[['arena', 'Arena: la arena cae al deslizar'], ['tejido', 'Tejido: una red de macramé que se desteje al deslizar'], ['ninguna', 'Sin animación']].map(([v, l]) => `<option value="${v}" ${s.intro_style === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -669,6 +721,7 @@ async function route() {
     else if (a === 'ventas' && b) await orderDetail(b);
     else if (a === 'ventas') { await orders(); const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q'); if (q) { $('#q').value = q; $('#q').oninput(); } }
     else if (a === 'clientes') await customers();
+    else if (a === 'giftcards') await giftcards();
     else if (a === 'configuracion') await settings();
     else await dashboard();
   } catch (ex) { if (ex.message !== 'Sesión vencida') view.innerHTML = `<div class="empty"><b>Ups</b>${esc(ex.message)}</div>`; }
