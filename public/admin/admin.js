@@ -168,7 +168,7 @@ async function productForm(id) {
   const isNew = id === 'nuevo';
   setNav('productos', `<a href="#/productos">Productos</a> / ${isNew ? 'Nuevo producto' : 'Editar producto'}`);
   const [p, cats] = await Promise.all([isNew ? Promise.resolve(null) : api('/api/admin/products/' + id), api('/api/admin/categories')]);
-  const st = p ? JSON.parse(JSON.stringify(p)) : { name: '', description: '', price: '', compare_price: '', price_ar: '', compare_price_ar: '', category_id: '', images: [], variants: [], stock: '', stock_ar: '', sku: '', made_to_order: false, mto_days: '', visible: true, featured: false };
+  const st = p ? JSON.parse(JSON.stringify(p)) : { name: '', description: '', price: '', compare_price: '', price_ar: '', compare_price_ar: '', category_id: '', images: [], variants: [], stock: '', stock_ar: '', colors: [], sku: '', made_to_order: false, mto_days: '', visible: true, featured: false };
   let useVariants = st.variants.length > 0;
   const two = REGIONS_ON.length > 1;
   const priceBlock = r => { const pk = r === 'ar' ? 'price_ar' : 'price', ck = r === 'ar' ? 'compare_price_ar' : 'compare_price';
@@ -194,7 +194,7 @@ async function productForm(id) {
           <div class="hint">${two ? 'Si dejás vacío el precio de una región, el producto no se muestra en esa región. ' : ''}Con precio anterior, el producto aparece en "Sale".</div>
         </div>
         <div class="card"><h2>Talles y stock</h2>
-          <div class="check"><div><b>¿Tiene talles o variantes?</b><div class="muted" style="font-size:13px">Ej: S, M, L o Único</div></div><label class="switch"><input type="checkbox" id="useVar" ${useVariants ? 'checked' : ''}><span></span></label></div>
+          <div class="check"><div><b>¿Tiene talles o colores?</b><div class="muted" style="font-size:13px">Ej: talles S, M, L · colores Arena, Cacao</div></div><label class="switch"><input type="checkbox" id="useVar" ${useVariants ? 'checked' : ''}><span></span></label></div>
           <div id="stockBox"></div>
           <div class="check" style="border-top:1px solid var(--line);padding-top:12px;margin-top:12px"><div><b>Se puede encargar</b><div class="muted" style="font-size:13px">Cuando se queda sin stock, la clienta lo puede encargar y se teje a pedido.</div></div><label class="switch"><input type="checkbox" name="made_to_order" id="mtoSw" ${st.made_to_order ? 'checked' : ''}><span></span></label></div>
           <div class="f" id="mtoDays" style="${st.made_to_order ? '' : 'display:none'}"><label>¿Cuánto tarda en estar listo?</label><input name="mto_days" value="${esc(st.mto_days || '')}" placeholder="Ej: 15 a 20 días"><div class="hint">Se le muestra a la clienta al encargar. Tip: si querés que todo sea por encargo, poné el stock en 0.</div></div>
@@ -242,30 +242,62 @@ async function productForm(id) {
       try { const r = await api('/api/admin/upload', { method: 'POST', body: fd }); st.images.push(...r.urls); }
       catch (ex) { toast(`No se pudo subir ${f.name}: ${ex.message}`); }
     }
-    drawPhotos();
+    drawPhotos(); if (useVariants) drawStock();
   }
   $('#file').onchange = e => { if (e.target.files.length) uploadFiles(e.target.files); e.target.value = ''; };
   drawPhotos();
 
-  // Stock / variantes
+  // Talles y colores → una combinación por color × talle, cada una con su stock por región
+  const SK = { eu: 'stock', ar: 'stock_ar' };
+  const vname = (c, z) => [c, z].filter(Boolean).join(' / ');
+  st.colors = (st.colors || []).map(c => ({ name: c.name || '', hex: c.hex || '', image: c.image || '' }));
+  st.variants.forEach(v => { if (v.size == null && v.color == null) { v.size = v.name; v.color = ''; } v.color = v.color || ''; v.size = v.size || ''; });
+  let sizes = [...new Set(st.variants.map(v => v.size).filter(Boolean))];
+  if (!st.colors.length) st.colors = [...new Set(st.variants.map(v => v.color).filter(Boolean))].map(n => ({ name: n, hex: '', image: '' }));
+  const rebuild = () => {
+    const old = st.variants;
+    const cols = [...new Set(st.colors.map(c => c.name.trim()).filter(Boolean))], zs = [...new Set(sizes.map(z => z.trim()).filter(Boolean))];
+    const combos = cols.length && zs.length ? cols.flatMap(c => zs.map(z => [c, z])) : cols.length ? cols.map(c => [c, '']) : zs.map(z => ['', z]);
+    st.variants = combos.map(([c, z]) => {
+      const o = old.find(v => v.name === vname(c, z)) || old.find(v => v.size === z && !v.color && c === cols[0]) || old.find(v => v.color === c && !v.size && z === zs[0]);
+      return { name: vname(c, z), color: c, size: z, stock: o ? o.stock : '', stock_ar: o ? o.stock_ar : '' };
+    });
+  };
+  const drawTable = () => {
+    const box = $('#comboBox'); if (!box) return;
+    const cols = `grid-template-columns:1fr ${REGIONS_ON.map(() => '90px').join(' ')}`;
+    box.innerHTML = st.variants.length ? `<div class="vrow muted" style="font-size:12px;${cols}"><span>${st.colors.some(c => c.name.trim()) && sizes.some(z => z.trim()) ? 'Color / talle' : st.colors.some(c => c.name.trim()) ? 'Color' : 'Talle'}</span>${REGIONS_ON.map(r => `<span>Stock${two ? ' ' + RG[r].code : ''}</span>`).join('')}</div>
+      ${st.variants.map((v, i) => `<div class="vrow" style="${cols}"><span style="align-self:center">${esc(v.name)}</span>${REGIONS_ON.map(r => `<input data-vs="${i}" data-k="${SK[r]}" type="number" min="0" value="${esc(v[SK[r]] ?? '')}" placeholder="∞">`).join('')}</div>`).join('')}`
+      : '<p class="muted" style="font-size:13px">Agregá al menos un talle o un color.</p>';
+    box.querySelectorAll('[data-vs]').forEach(i => i.oninput = () => st.variants[i.dataset.vs][i.dataset.k] = i.value);
+  };
   const drawStock = () => {
-    const SK = { eu: 'stock', ar: 'stock_ar' };
     if (!useVariants) {
       $('#stockBox').innerHTML = `<div class="f-row" style="margin-top:12px">${REGIONS_ON.map(r => `<div class="f"><label>Stock${two ? ' ' + RG[r].name : ''}</label><input type="number" min="0" data-ss="${SK[r]}" value="${esc(st[SK[r]] ?? '')}" placeholder="Vacío = sin límite"></div>`).join('')}</div>`;
       $('#stockBox').querySelectorAll('[data-ss]').forEach(i => i.oninput = () => st[i.dataset.ss] = i.value);
       return;
     }
-    if (!st.variants.length) st.variants = [{ name: 'S', stock: '', stock_ar: '' }, { name: 'M', stock: '', stock_ar: '' }, { name: 'L', stock: '', stock_ar: '' }];
-    const cols = `grid-template-columns:1fr ${REGIONS_ON.map(() => '90px').join(' ')} 40px`;
-    $('#stockBox').innerHTML = `<div class="variants" style="margin-top:12px">
-      <div class="vrow muted" style="font-size:12px;${cols}"><span>Talle</span>${REGIONS_ON.map(r => `<span>Stock${two ? ' ' + RG[r].code : ''}</span>`).join('')}<span></span></div>
-      ${st.variants.map((v, i) => `<div class="vrow" style="${cols}"><input data-vn="${i}" value="${esc(v.name)}" placeholder="Ej: M">${REGIONS_ON.map(r => `<input data-vs="${i}" data-k="${SK[r]}" type="number" min="0" value="${esc(v[SK[r]] ?? '')}" placeholder="∞">`).join('')}<button type="button" class="btn sm danger" data-vr="${i}" aria-label="Quitar">×</button></div>`).join('')}
-      <button type="button" class="btn sm" id="addVar">+ Agregar talle</button>
-      <div class="hint" style="margin-top:8px">Stock vacío = sin límite.${two ? ' El stock de cada región es aparte: lo que se vende en Argentina no descuenta de Europa.' : ''}</div></div>`;
-    $('#stockBox').querySelectorAll('[data-vn]').forEach(i => i.oninput = () => st.variants[i.dataset.vn].name = i.value);
-    $('#stockBox').querySelectorAll('[data-vs]').forEach(i => i.oninput = () => st.variants[i.dataset.vs][i.dataset.k] = i.value);
-    $('#stockBox').querySelectorAll('[data-vr]').forEach(b => b.onclick = () => { st.variants.splice(+b.dataset.vr, 1); if (!st.variants.length) { useVariants = false; $('#useVar').checked = false; } drawStock(); });
-    $('#addVar').onclick = () => { st.variants.push({ name: '', stock: '', stock_ar: '' }); drawStock(); $('#stockBox').querySelector(`[data-vn="${st.variants.length - 1}"]`).focus(); };
+    if (!st.variants.length && !sizes.length && !st.colors.length) { sizes = ['S', 'M', 'L']; rebuild(); }
+    $('#stockBox').innerHTML = `
+      <div style="margin-top:14px"><b style="font-size:13px">Talles</b>
+        <div class="chips">${sizes.map((z, i) => `<span class="chip"><input data-z="${i}" value="${esc(z)}" placeholder="Ej: M" size="5"><button type="button" data-zr="${i}" aria-label="Quitar">×</button></span>`).join('')}<button type="button" class="btn sm" id="addSize">+ Talle</button></div></div>
+      <div style="margin-top:14px"><b style="font-size:13px">Colores</b> <span class="muted" style="font-size:12px">(opcional)</span>
+        ${st.colors.map((c, i) => `<div class="color-row"><input type="color" data-ch="${i}" value="${esc(c.hex || '#d9c7b0')}" title="Color de la muestra"><input data-cn="${i}" value="${esc(c.name)}" placeholder="Ej: Arena">
+          <select data-ci="${i}" title="Foto que se muestra al elegir este color"><option value="">Foto: la principal</option>${st.images.map((u, k) => `<option value="${esc(u)}" ${u === c.image ? 'selected' : ''}>Foto ${k + 1}</option>`).join('')}</select>
+          <button type="button" class="btn sm danger" data-cr="${i}" aria-label="Quitar">×</button></div>`).join('')}
+        <button type="button" class="btn sm" id="addColor" style="margin-top:6px">+ Color</button></div>
+      <div style="margin-top:16px"><b style="font-size:13px">Stock</b><div class="variants" id="comboBox" style="margin-top:6px"></div>
+        <div class="hint" style="margin-top:8px">Stock vacío = sin límite. Un 0 en una combinación la marca sin stock (o por encargo).${two ? ' El stock de cada región es aparte.' : ''}</div></div>`;
+    const sb = $('#stockBox');
+    sb.querySelectorAll('[data-z]').forEach(i => i.onchange = () => { sizes[i.dataset.z] = i.value; rebuild(); drawTable(); });
+    sb.querySelectorAll('[data-zr]').forEach(b => b.onclick = () => { sizes.splice(+b.dataset.zr, 1); rebuild(); drawStock(); });
+    $('#addSize').onclick = () => { sizes.push(''); drawStock(); sb.querySelector(`[data-z="${sizes.length - 1}"]`).focus(); };
+    sb.querySelectorAll('[data-cn]').forEach(i => i.onchange = () => { st.colors[i.dataset.cn].name = i.value; rebuild(); drawTable(); });
+    sb.querySelectorAll('[data-ch]').forEach(i => i.oninput = () => st.colors[i.dataset.ch].hex = i.value);
+    sb.querySelectorAll('[data-ci]').forEach(i => i.onchange = () => st.colors[i.dataset.ci].image = i.value);
+    sb.querySelectorAll('[data-cr]').forEach(b => b.onclick = () => { st.colors.splice(+b.dataset.cr, 1); rebuild(); drawStock(); });
+    $('#addColor').onclick = () => { st.colors.push({ name: '', hex: '#d9c7b0', image: '' }); drawStock(); sb.querySelector(`[data-cn="${st.colors.length - 1}"]`).focus(); };
+    drawTable();
   };
   $('#useVar').onchange = e => { useVariants = e.target.checked; drawStock(); };
   $('#mtoSw').onchange = e => { $('#mtoDays').style.display = e.target.checked ? '' : 'none'; };
@@ -276,13 +308,14 @@ async function productForm(id) {
     const f = e.target.elements;
     if (!f.name.value.trim()) { toast('Poné un nombre al producto'); f.name.focus(); return; }
     const val = k => (f[k] ? f[k].value : (st[k] ?? ''));
+    if (useVariants) { document.activeElement && document.activeElement.blur(); rebuild(); if (!st.variants.length) { toast('Agregá al menos un talle o un color'); return; } }
     if (!REGIONS_ON.some(r => Number(val(r === 'ar' ? 'price_ar' : 'price')) > 0)) { toast('Poné el precio'); (f.price || f.price_ar).focus(); return; }
     for (const r of REGIONS_ON) { const pr = val(r === 'ar' ? 'price_ar' : 'price'), cp = val(r === 'ar' ? 'compare_price_ar' : 'compare_price');
       if (cp && Number(cp) <= Number(pr)) { toast(`El precio anterior (${RG[r].name}) tiene que ser mayor al precio`); return; } }
     const body = {
       name: f.name.value, description: f.description.value, price: val('price'), compare_price: val('compare_price'), price_ar: val('price_ar'), compare_price_ar: val('compare_price_ar'),
       category_id: f.category_id.value, sku: f.sku.value, visible: f.visible.checked, featured: f.featured.checked, made_to_order: f.made_to_order.checked, mto_days: f.mto_days.value,
-      images: st.images, variants: useVariants ? st.variants : [], stock: useVariants ? null : st.stock, stock_ar: useVariants ? null : st.stock_ar,
+      images: st.images, variants: useVariants ? st.variants : [], colors: useVariants ? st.colors.filter(c => c.name.trim()) : [], stock: useVariants ? null : st.stock, stock_ar: useVariants ? null : st.stock_ar,
     };
     $('#saveBtn').disabled = true;
     try {
@@ -401,7 +434,7 @@ async function orderDetail(id) {
     <div class="two">
       <div>
         <div class="card order-items"><h2>Productos</h2>
-          ${o.items.map(i => `<div class="it"><img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="muted" style="font-size:13px">Talle: ${esc(i.variant)}</div>` : ''}${i.made_to_order ? `<div style="margin:3px 0"><span class="tag warn">Por encargo${i.mto_days ? ' · ' + esc(i.mto_days) : ''}</span></div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
+          ${o.items.map(i => `<div class="it"><img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="muted" style="font-size:13px">${i.variant.includes(' / ') ? 'Color / talle' : 'Variante'}: ${esc(i.variant)}</div>` : ''}${i.made_to_order ? `<div style="margin:3px 0"><span class="tag warn">Por encargo${i.mto_days ? ' · ' + esc(i.mto_days) : ''}</span></div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
           <div style="margin-top:12px">
             <div class="kv"><span class="muted">Subtotal</span><span class="num">${m(o.subtotal)}</span></div>
             ${o.discount ? `<div class="kv"><span class="muted">Descuento transferencia</span><span class="num">−${m(o.discount)}</span></div>` : ''}

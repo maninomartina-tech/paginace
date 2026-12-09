@@ -23,21 +23,26 @@ function toast(msg) {
 }
 
 // ---------- Carrito ----------
-function saveCart() { localStorage.setItem('jl_cart', JSON.stringify(cart)); renderCart(); }
+// Cada cambio del carrito avisa a la página abierta (por ejemplo, la prenda) para que muestre lo mismo
+function saveCart() { localStorage.setItem('jl_cart', JSON.stringify(cart)); renderCart(); if (typeof window.onCartChange === 'function') window.onCartChange(); }
 // Stock de una talla (o del producto si no tiene tallas). null = sin límite
 const stockFor = (p, variant) => { const v = p.variants.find(x => x.name === variant); return p.variants.length ? (v ? v.stock : 0) : p.stock; };
 // Por encargo: el producto se puede encargar y lo pedido supera el stock
 const isMto = (p, stock, qty = 1) => !!p.made_to_order && stock != null && qty > stock;
 const mtoText = d => T(`Por encargo · se teje para vos${d ? ', demora ' + d : ''}`, `Por encargo · se teje para ti${d ? ', tarda ' + d : ''}`);
+const vLabel = v => (v && v.color && v.size ? 'Color / talla' : v && v.color ? 'Color' : 'Talla');
 function addToCart(p, variant, qty = 1) {
   if (p.variants.length && !variant) return toast(T('Elegí una talla', 'Elige una talla'));
+  const vobj = p.variants.find(x => x.name === variant);
   const stock = stockFor(p, variant);
   const max = p.made_to_order || stock == null ? 20 : stock;
   const ex = cart.find(i => i.product_id === p.id && i.variant === (variant || ''));
   const current = ex ? ex.qty : 0;
   if (current + qty > max) return toast('No queda más stock de esa talla');
+  const color = vobj && vobj.color ? (p.colors || []).find(c => c.name === vobj.color) : null;
+  const image = (color && color.image) || p.images[0] || '';
   if (ex) Object.assign(ex, { qty: current + qty, max, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '' });
-  else cart.push({ product_id: p.id, slug: p.slug, name: p.name, price: p.price, image: p.images[0] || '', variant: variant || '', qty, max, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '' });
+  else cart.push({ product_id: p.id, slug: p.slug, name: p.name, price: p.price, image, variant: variant || '', vlabel: vLabel(vobj), qty, max, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '' });
   saveCart(); openCart();
 }
 const itemMto = i => i.mto && i.stock != null && i.qty > i.stock;
@@ -54,7 +59,7 @@ function renderCart() {
   $('#cartItems').innerHTML = cart.map((i, idx) => `
     <div class="citem">
       <a href="#/producto/${esc(i.slug)}" onclick="closeCart()"><img src="${esc(i.image)}" alt=""></a>
-      <div><div>${esc(i.name)}</div>${i.variant ? `<div class="var">Talla: ${esc(i.variant)}</div>` : ''}${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}
+      <div><div>${esc(i.name)}</div>${i.variant ? `<div class="var">${esc(i.vlabel || 'Talla')}: ${esc(i.variant)}</div>` : ''}${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}
         <div class="qty"><button onclick="chQty(${idx},-1)" aria-label="Restar">−</button><span>${i.qty}</span><button onclick="chQty(${idx},1)" aria-label="Sumar">+</button></div></div>
       <div class="right"><span class="price">${money(i.price * i.qty)}</span><button class="remove" onclick="chQty(${idx},-999)">Quitar</button></div>
     </div>`).join('');
@@ -93,7 +98,8 @@ function card(p) {
   const out = !p.available;
   const sale = p.compare_price && p.compare_price > p.price;
   const encargo = !out && p.made_to_order && (p.variants.length ? p.variants.every(v => v.stock === 0) : p.stock === 0);
-  const quick = out ? '' : (p.variants.length
+  const cols = (p.colors || []).filter(c => c.name);
+  const quick = out ? '' : cols.length ? `<div class="quick"><span>${cols.length} colores · ver opciones</span></div>` : (p.variants.length
     ? `<div class="quick">${p.variants.map(v => `<button ${v.stock === 0 && !p.made_to_order ? 'disabled' : ''} onclick="event.preventDefault();quickAdd(${p.id},'${esc(v.name).replace(/'/g, "\\'")}')">${esc(v.name)}</button>`).join('')}</div>`
     : `<div class="quick"><button onclick="event.preventDefault();quickAdd(${p.id})">Añadir rápido</button></div>`);
   return `<a class="card" href="#/producto/${esc(p.slug)}">
@@ -103,7 +109,7 @@ function card(p) {
       ${p.images[1] ? `<img class="alt" src="${esc(p.images[1])}" alt="" loading="lazy">` : ''}
       ${quick}
     </div>
-    <div class="card-info"><span class="name">${esc(p.name)}</span>${priceHtml(p)}</div>
+    <div class="card-info"><span class="name">${esc(p.name)}${cols.length ? `<span class="dots">${cols.map(c => `<i style="background:${esc(c.hex || '#D9C7B0')}" title="${esc(c.name)}"></i>`).join('')}</span>` : ''}</span>${priceHtml(p)}</div>
   </a>`;
 }
 window.quickAdd = (id, variant) => {
@@ -441,27 +447,32 @@ function catalog(catSlug) {
 
 async function product(slug) {
   let p = PRODUCTS.find(x => x.slug === slug);
-  if (!p) { try { p = await api('/api/products/' + encodeURIComponent(slug)); } catch { return notFound(); } }
+  if (!p) return notFound();
   const s = STORE.settings;
   const disc = Number(s.transfer_discount || 0);
-  let variant = p.variants.length === 1 && (p.variants[0].stock !== 0 || p.made_to_order) ? p.variants[0].name : '';
-  let qty = 1;
+  // Variantes = color × talla. Cada combinación tiene su stock.
+  const colors = (p.colors || []).filter(c => c.name && p.variants.some(v => v.color === c.name));
+  const sizes = [...new Set(p.variants.map(v => v.size).filter(Boolean))];
+  const okStock = v => v && (v.stock !== 0 || p.made_to_order);
+  let color = colors.length ? (colors.find(c => p.variants.some(v => v.color === c.name && okStock(v))) || colors[0]).name : '';
+  const sizeOk = z => okStock(p.variants.find(v => v.size === z && v.color === color));
+  let size = sizes.length === 1 && sizeOk(sizes[0]) ? sizes[0] : '';
+  let qty = 1, nudge = false;
+  const current = () => (p.variants.length ? p.variants.find(v => v.color === color && v.size === size) : null);
+  const missing = () => (!p.variants.length ? '' : colors.length && !color ? 'color' : sizes.length && !size ? 'talla' : '');
   const related = PRODUCTS.filter(x => x.id !== p.id && x.category_slug === p.category_slug).concat(PRODUCTS.filter(x => x.id !== p.id && x.category_slug !== p.category_slug)).slice(0, 4);
   document.title = p.name + ' — Juana Love Macramé';
   app.innerHTML = `
     <div class="crumbs" style="padding:14px 28px">${'<a href="#/">Inicio</a> · <a href="#/tienda">Tienda</a>'}${p.category_name ? ` · <a href="#/tienda/${esc(p.category_slug)}">${esc(p.category_name)}</a>` : ''} · ${esc(p.name)}</div>
-    <div class="pgallery ${p.images.length < 2 ? 'single' : ''}">${(p.images.length ? p.images : ['/img/logo.png']).map(i => `<img src="${esc(i)}" alt="${esc(p.name)}">`).join('')}</div>
+    <div class="pgallery ${p.images.length < 2 ? 'single' : ''}" id="gallery"></div>
     <section class="pmain">
       <div><h1>${esc(p.name)}</h1>${p.category_name ? `<div class="cat">${esc(p.category_name)}</div>` : ''}</div>
       <div class="pinfo">
         ${priceHtml(p)}
         ${disc && (STORE.payments || []).includes('transferencia') ? `<div class="transfer">${money(p.price * (1 - disc / 100))} pagando por transferencia (-${disc}%)</div>` : ''}
         <div class="desc">${esc(p.description)}</div>
-        ${p.variants.length ? `<div class="sizes-label">Talla</div><div class="sizes">${p.variants.map(v => `<button class="size ${v.name === variant ? 'active' : ''}" data-v="${esc(v.name)}" ${v.stock === 0 && !p.made_to_order ? 'disabled' : ''} ${v.stock === 0 && p.made_to_order ? `title="Por encargo"` : ''}>${esc(v.name)}${v.stock === 0 && p.made_to_order ? '<small class="size-mto">encargo</small>' : ''}</button>`).join('')}</div>` : ''}
-        ${p.available ? `<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><div class="qty"><button id="qm">−</button><span id="qv">1</span><button id="qp">+</button></div><span class="muted" id="stockMsg"></span></div>
-          <div class="mto-box" id="mtoBox" hidden></div>
-          <button class="btn block" id="addBtn">Agregar al carrito</button>`
-          : `<button class="btn block" disabled>Sin stock</button>`}
+        <div id="opts"></div>
+        <div id="buy"></div>
         <a class="btn ghost block" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}?text=${encodeURIComponent('¡Hola! Quiero consultar por ' + p.name)}">Consultar por WhatsApp</a>
         <div class="pmeta">
           <details><summary>Envíos</summary><p>${T('Enviamos a todo el país', 'Enviamos a toda España')} (${esc(s.shipping_days)}). ${Number(s.free_shipping_from) ? `Envío gratis en pedidos desde ${money(s.free_shipping_from)}. ` : ''}${esc(s.pickup_address)}.</p></details>
@@ -472,31 +483,71 @@ async function product(slug) {
       </div>
     </section>
     ${related.length ? `<div class="section-head"><h2>También te puede gustar</h2><a href="#/tienda">Ver todo</a></div><section class="grid">${related.map(card).join('')}</section>` : ''}`;
-  const stockOf = () => { const v = p.variants.find(x => x.name === variant); return v ? v.stock : (p.variants.length ? null : p.stock); };
-  const upd = () => {
-    const st = stockOf(), mto = (!p.variants.length || variant) && isMto(p, st, qty);
-    $('#qv') && ($('#qv').textContent = qty);
-    $('#stockMsg') && ($('#stockMsg').textContent = !mto && st != null && st <= 3 && st > 0 ? `¡Quedan ${st}!` : '');
-    if ($('#mtoBox')) {
-      $('#mtoBox').hidden = !mto;
-      $('#mtoBox').innerHTML = mto ? `<b>Por encargo</b>${st > 0 ? T(` Hay ${st} en stock; el resto se teje para vos.`, ` Hay ${st} en stock; el resto se teje para ti.`) : T(' Esta pieza se teje a mano cuando la pedís.', ' Esta pieza se teje a mano cuando la pides.')}${p.mto_days ? ` ${T('Demora', 'Tarda')} aprox. <b>${esc(p.mto_days)}</b> y después se envía.` : ''}` : '';
-      $('#addBtn').textContent = mto ? 'Encargar' : 'Agregar al carrito';
-    }
+
+  // Galería: la foto del color elegido va primero
+  const drawGallery = () => {
+    const c = colors.find(c => c.name === color), imgs = p.images.length ? p.images.slice() : ['/img/logo.png'];
+    if (c && c.image) { const i = imgs.indexOf(c.image); if (i > 0) imgs.splice(i, 1); if (i !== 0) imgs.unshift(c.image); }
+    $('#gallery').className = 'pgallery' + (imgs.length < 2 ? ' single' : '');
+    $('#gallery').innerHTML = imgs.map(i => `<img src="${esc(i)}" alt="${esc(p.name)}${color ? ' — ' + esc(color) : ''}">`).join('');
+    $('#gallery').querySelectorAll('img').forEach(img => img.onclick = () => {
+      const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = `<img src="${img.src}" alt="">`;
+      lb.onclick = () => lb.remove(); document.body.appendChild(lb);
+    });
   };
-  app.querySelectorAll('.size').forEach(b => b.onclick = () => {
-    variant = b.dataset.v; qty = 1;
-    app.querySelectorAll('.size').forEach(x => x.classList.toggle('active', x === b)); upd();
-  });
-  if ($('#qm')) {
-    $('#qm').onclick = () => { qty = Math.max(1, qty - 1); upd(); };
-    $('#qp').onclick = () => { const st = stockOf(); qty = Math.min(st == null || p.made_to_order ? 20 : st, qty + 1); upd(); };
-    $('#addBtn').onclick = () => addToCart(p, variant, qty);
-  }
-  app.querySelectorAll('.pgallery img').forEach(img => img.onclick = () => {
-    const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = `<img src="${img.src}" alt="">`;
-    lb.onclick = () => lb.remove(); document.body.appendChild(lb);
-  });
-  upd();
+  // Opciones: colores y tallas
+  const drawOpts = () => {
+    const m = missing();
+    $('#opts').innerHTML = `
+      ${colors.length ? `<div class="sizes-label">Color: <b>${esc(color || T('elegí uno', 'elige uno'))}</b></div>
+        <div class="swatches ${nudge && m === 'color' ? 'nudge' : ''}">${colors.map(c => {
+          const any = p.variants.some(v => v.color === c.name && okStock(v));
+          return `<button class="swatch ${c.name === color ? 'active' : ''}" data-c="${esc(c.name)}" ${any ? '' : 'disabled'} title="${esc(c.name)}" aria-label="${esc(c.name)}"><i style="background:${esc(c.hex || '#D9C7B0')}"></i><span>${esc(c.name)}</span></button>`; }).join('')}</div>` : ''}
+      ${sizes.length ? `<div class="sizes-label">Talla${m === 'talla' ? ` <span class="pick-hint">· ${T('elegí una talla', 'elige una talla')}</span>` : ''}</div>
+        <div class="sizes ${nudge && m === 'talla' ? 'nudge' : ''}">${sizes.map(z => {
+          const v = p.variants.find(v => v.size === z && v.color === color), ok = okStock(v), enc = v && v.stock === 0 && p.made_to_order;
+          return `<button class="size ${z === size ? 'active' : ''}" data-z="${esc(z)}" ${ok ? '' : 'disabled'} ${enc ? 'title="Por encargo"' : ''}>${esc(z)}${enc ? '<small class="size-mto">encargo</small>' : ''}</button>`; }).join('')}</div>` : ''}`;
+    $('#opts').querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
+      color = b.dataset.c; qty = 1; nudge = false;
+      if (size && !sizeOk(size)) size = '';
+      if (!size && sizes.length === 1 && sizeOk(sizes[0])) size = sizes[0];
+      drawGallery(); drawOpts(); drawBuy();
+    });
+    $('#opts').querySelectorAll('[data-z]').forEach(b => b.onclick = () => { size = b.dataset.z; qty = 1; nudge = false; drawOpts(); drawBuy(); });
+  };
+  // Compra: si la prenda ya está en el carrito, el contador ES el del carrito
+  const drawBuy = () => {
+    if (!p.available) { $('#buy').innerHTML = `<button class="btn block" disabled>Sin stock</button>`; return; }
+    const m = missing(), v = current(), key = v ? v.name : '';
+    const idx = m ? -1 : cart.findIndex(i => i.product_id === p.id && i.variant === key);
+    const st = v ? v.stock : p.stock;
+    if (idx >= 0) {
+      const it = cart[idx];
+      $('#buy').innerHTML = `<div class="incart"><span>✓ ${T('En tu carrito', 'En tu carrito')}${key ? ` <small class="muted">(${esc(key)})</small>` : ''}</span>
+          <div class="qty"><button id="cm" aria-label="Restar">−</button><span>${it.qty}</span><button id="cp" aria-label="Sumar">+</button></div></div>
+        ${itemMto(it) ? `<div class="mto-box">${esc(mtoText(it.mto_days))}</div>` : ''}
+        <button class="btn block" id="goCart">Ver carrito</button>`;
+      $('#cm').onclick = () => chQty(idx, -1);
+      $('#cp').onclick = () => { if (it.qty >= (it.max ?? 20)) return toast('No hay más stock'); chQty(idx, 1); };
+      $('#goCart').onclick = openCart;
+      return;
+    }
+    const mto = !m && isMto(p, st, qty);
+    $('#buy').innerHTML = `<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
+        <div class="qty"><button id="qm" aria-label="Restar">−</button><span id="qv">${qty}</span><button id="qp" aria-label="Sumar">+</button></div>
+        <span class="muted">${!m && !mto && st != null && st <= 3 && st > 0 ? `¡Quedan ${st}!` : ''}</span></div>
+      ${mto ? `<div class="mto-box"><b>Por encargo</b>${st > 0 ? T(` Hay ${st} en stock; el resto se teje para vos.`, ` Hay ${st} en stock; el resto se teje para ti.`) : T(' Esta pieza se teje a mano cuando la pedís.', ' Esta pieza se teje a mano cuando la pides.')}${p.mto_days ? ` ${T('Demora', 'Tarda')} aprox. <b>${esc(p.mto_days)}</b> y después se envía.` : ''}</div>` : ''}
+      <button class="btn block" id="addBtn">${m ? (m === 'color' ? T('Elegí un color', 'Elige un color') : T('Elegí una talla', 'Elige una talla')) : mto ? 'Encargar' : 'Agregar al carrito'}</button>`;
+    const maxQ = () => (m || p.made_to_order || st == null ? 20 : st);
+    $('#qm').onclick = () => { qty = Math.max(1, qty - 1); drawBuy(); };
+    $('#qp').onclick = () => { if (qty >= maxQ()) return toast(m ? T('Primero elegí ' + (m === 'color' ? 'un color' : 'una talla'), 'Primero elige ' + (m === 'color' ? 'un color' : 'una talla')) : 'No hay más stock'); qty++; drawBuy(); };
+    $('#addBtn').onclick = () => {
+      if (m) { nudge = true; drawOpts(); toast(m === 'color' ? T('Elegí un color', 'Elige un color') : T('Elegí una talla', 'Elige una talla')); setTimeout(() => { nudge = false; }, 600); return; }
+      addToCart(p, key, qty); qty = 1;
+    };
+  };
+  window.onCartChange = () => { if (document.body.contains($('#buy'))) drawBuy(); };
+  drawGallery(); drawOpts(); drawBuy();
 }
 
 const PAY_LABEL = { paypal: 'PayPal', bizum: 'Bizum', transferencia: 'Transferencia bancaria', efectivo: 'Efectivo', mercadopago: 'Mercado Pago' };
@@ -544,7 +595,7 @@ function checkout() {
       </div>
       <aside class="summary">
         <h3 style="margin-top:0">Resumen</h3>
-        ${cart.map(i => `<div class="citem"><img src="${esc(i.image)}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="var">Talla ${esc(i.variant)}</div>` : ''}<div class="var">x${i.qty}</div>${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}</div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
+        ${cart.map(i => `<div class="citem"><img src="${esc(i.image)}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="var">${esc(i.vlabel || 'Talla')}: ${esc(i.variant)}</div>` : ''}<div class="var">x${i.qty}</div>${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}</div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
         <div style="margin-top:16px" id="totals"></div>
         <button class="btn block" id="payBtn" type="submit">Confirmar pedido</button>
         <p class="muted" style="font-size:12px;margin-top:10px">Reservamos tus productos al confirmar. ${T('Precios finales.', 'Precios con IVA incluido.')}</p>
@@ -778,6 +829,7 @@ function notFound() { app.innerHTML = `<div class="done"><h1>No encontrado</h1><
 
 // ---------- Router ----------
 function route() {
+  window.onCartChange = null;
   const h = (location.hash || '#/').slice(1).split('?')[0];
   const parts = h.split('/').filter(Boolean);
   document.title = 'Juana Love Macramé';
@@ -808,7 +860,7 @@ function localize(list) {
     price: a ? p.price_ar : p.price,
     compare_price: a ? p.compare_price_ar : p.compare_price,
     stock: a ? p.stock_ar : p.stock,
-    variants: p.variants.map(v => ({ name: v.name, stock: a ? v.stock_ar : v.stock })),
+    variants: p.variants.map(v => ({ name: v.name, color: v.color || '', size: v.size ?? (v.color ? '' : v.name), stock: a ? v.stock_ar : v.stock })),
     available: p['available_' + REGION],
   }));
 }

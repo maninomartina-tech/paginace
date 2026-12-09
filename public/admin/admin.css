@@ -185,3 +185,14 @@ tr.click:hover td { background: #FBF8F4; }
 }
 .login-card input { width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; }
 .login-card input:focus { outline: 2px solid rgba(166,90,58,.25); border-color: var(--accent); }
+
+/* Talles y colores del producto */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; align-items: center; }
+.chip { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; background: #fff; }
+.chip input { border: 0; outline: 0; width: 64px; padding: 6px 0; font: inherit; background: transparent; }
+.chip button { width: 24px; height: 24px; border-radius: 50%; color: var(--muted, #8a7d72); }
+.chip button:hover { background: #f3ece4; }
+.color-row { display: grid; grid-template-columns: 44px 1fr 150px 36px; gap: 8px; margin-top: 6px; align-items: center; }
+.color-row input[type=color] { width: 44px; height: 38px; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.color-row input:not([type=color]), .color-row select { padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; width: 100%; background: #fff; }
+@media (max-width: 600px) { .color-row { grid-template-columns: 44px 1fr 36px; } .color-row select { grid-column: 2 / 4; grid-row: 2; } }
