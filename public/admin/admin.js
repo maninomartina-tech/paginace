@@ -119,7 +119,7 @@ async function products() {
       : !rows.length ? '<div class="empty">No hay productos con esos filtros.</div>'
       : `<table><thead><tr><th>Producto</th><th>Stock</th><th>Precio</th><th class="hide-m">Categoría</th><th>Visible</th><th></th></tr></thead><tbody>
       ${rows.map(p => `<tr class="click" data-id="${p.id}">
-        <td><div class="pname"><img class="thumb" src="${esc(p.images[0] || '/img/logo.png')}" alt=""><div>${esc(p.name)}${p.featured ? ' <span class="tag neutral">Destacado</span>' : ''}${p.sku ? `<div class="muted" style="font-size:12px">${esc(p.sku)}</div>` : ''}</div></div></td>
+        <td><div class="pname"><img class="thumb" src="${esc(p.images[0] || '/img/logo.png')}" alt=""><div>${esc(p.name)}${p.featured ? ' <span class="tag neutral">Destacado</span>' : ''}${p.made_to_order ? ' <span class="tag info">Por encargo</span>' : ''}${p.sku ? `<div class="muted" style="font-size:12px">${esc(p.sku)}</div>` : ''}</div></div></td>
         <td class="num">${REGIONS_ON.map(r => { const t = r === 'ar' ? p.total_stock_ar : p.total_stock, sells = Number(r === 'ar' ? p.price_ar : p.price) > 0;
           return `<div>${REGIONS_ON.length > 1 ? `<small class="muted">${RG[r].code}</small> ` : ''}${!sells ? '<span class="muted">—</span>' : t == null ? '<span class="muted">∞</span>' : t === 0 ? '<span class="tag bad">Sin stock</span>' : t}</div>`; }).join('')}</td>
         <td class="num">${REGIONS_ON.map(r => { const pr = r === 'ar' ? p.price_ar : p.price, cp = r === 'ar' ? p.compare_price_ar : p.compare_price;
@@ -168,7 +168,7 @@ async function productForm(id) {
   const isNew = id === 'nuevo';
   setNav('productos', `<a href="#/productos">Productos</a> / ${isNew ? 'Nuevo producto' : 'Editar producto'}`);
   const [p, cats] = await Promise.all([isNew ? Promise.resolve(null) : api('/api/admin/products/' + id), api('/api/admin/categories')]);
-  const st = p ? JSON.parse(JSON.stringify(p)) : { name: '', description: '', price: '', compare_price: '', price_ar: '', compare_price_ar: '', category_id: '', images: [], variants: [], stock: '', stock_ar: '', sku: '', visible: true, featured: false };
+  const st = p ? JSON.parse(JSON.stringify(p)) : { name: '', description: '', price: '', compare_price: '', price_ar: '', compare_price_ar: '', category_id: '', images: [], variants: [], stock: '', stock_ar: '', sku: '', made_to_order: false, mto_days: '', visible: true, featured: false };
   let useVariants = st.variants.length > 0;
   const two = REGIONS_ON.length > 1;
   const priceBlock = r => { const pk = r === 'ar' ? 'price_ar' : 'price', ck = r === 'ar' ? 'compare_price_ar' : 'compare_price';
@@ -196,6 +196,8 @@ async function productForm(id) {
         <div class="card"><h2>Talles y stock</h2>
           <div class="check"><div><b>¿Tiene talles o variantes?</b><div class="muted" style="font-size:13px">Ej: S, M, L o Único</div></div><label class="switch"><input type="checkbox" id="useVar" ${useVariants ? 'checked' : ''}><span></span></label></div>
           <div id="stockBox"></div>
+          <div class="check" style="border-top:1px solid var(--line);padding-top:12px;margin-top:12px"><div><b>Se puede encargar</b><div class="muted" style="font-size:13px">Cuando se queda sin stock, la clienta lo puede encargar y se teje a pedido.</div></div><label class="switch"><input type="checkbox" name="made_to_order" id="mtoSw" ${st.made_to_order ? 'checked' : ''}><span></span></label></div>
+          <div class="f" id="mtoDays" style="${st.made_to_order ? '' : 'display:none'}"><label>¿Cuánto tarda en estar listo?</label><input name="mto_days" value="${esc(st.mto_days || '')}" placeholder="Ej: 15 a 20 días"><div class="hint">Se le muestra a la clienta al encargar. Tip: si querés que todo sea por encargo, poné el stock en 0.</div></div>
           <div class="f" style="margin-top:12px"><label>SKU (código interno)</label><input name="sku" value="${esc(st.sku)}" placeholder="Opcional"></div>
         </div>
       </div>
@@ -266,6 +268,7 @@ async function productForm(id) {
     $('#addVar').onclick = () => { st.variants.push({ name: '', stock: '', stock_ar: '' }); drawStock(); $('#stockBox').querySelector(`[data-vn="${st.variants.length - 1}"]`).focus(); };
   };
   $('#useVar').onchange = e => { useVariants = e.target.checked; drawStock(); };
+  $('#mtoSw').onchange = e => { $('#mtoDays').style.display = e.target.checked ? '' : 'none'; };
   drawStock();
 
   $('#pf').onsubmit = async e => {
@@ -278,7 +281,7 @@ async function productForm(id) {
       if (cp && Number(cp) <= Number(pr)) { toast(`El precio anterior (${RG[r].name}) tiene que ser mayor al precio`); return; } }
     const body = {
       name: f.name.value, description: f.description.value, price: val('price'), compare_price: val('compare_price'), price_ar: val('price_ar'), compare_price_ar: val('compare_price_ar'),
-      category_id: f.category_id.value, sku: f.sku.value, visible: f.visible.checked, featured: f.featured.checked,
+      category_id: f.category_id.value, sku: f.sku.value, visible: f.visible.checked, featured: f.featured.checked, made_to_order: f.made_to_order.checked, mto_days: f.mto_days.value,
       images: st.images, variants: useVariants ? st.variants : [], stock: useVariants ? null : st.stock, stock_ar: useVariants ? null : st.stock_ar,
     };
     $('#saveBtn').disabled = true;
@@ -362,7 +365,7 @@ async function orders() {
     $('#olist').innerHTML = rows.length ? `<table><thead><tr><th>Venta</th><th>Fecha</th><th>Cliente</th><th>Total</th><th class="hide-m">Productos</th><th>Pago</th><th class="hide-m">Envío</th></tr></thead><tbody>
       ${rows.map(o => `<tr class="click" onclick="location.hash='#/ventas/${o.id}'">
         <td><b>#${o.number}</b> ${REGIONS_ON.length > 1 ? rtag(o.region) : ''}</td><td class="num muted">${fdate(o.created_at, o.region || 'eu')}</td><td>${esc(o.customer_name)}</td><td class="num">${money(o.total, o.currency)}</td>
-        <td class="hide-m">${o.items.reduce((a, i) => a + i.qty, 0)} u.</td>
+        <td class="hide-m">${o.items.reduce((a, i) => a + i.qty, 0)} u.${o.items.some(i => i.made_to_order) ? ' <span class="tag warn">Encargo</span>' : ''}</td>
         <td>${o.status === 'cancelada' ? tag(['Cancelada', 'bad']) : tag(PAY[o.payment_status])}</td>
         <td class="hide-m">${o.shipping_method === 'recogida' ? tag(o.shipping_status === 'entregado' ? ['Recogido', 'ok'] : ['Recogida', 'neutral']) : tag(SHIP[o.shipping_status] || ['—', 'neutral'])}</td></tr>`).join('')}</tbody></table>`
       : `<div class="empty"><b>${list.length ? 'No hay ventas en esta vista' : 'Todavía no hay ventas'}</b>${list.length ? '' : 'Compartí tu tienda para recibir las primeras 🙌'}</div>`;
@@ -398,7 +401,7 @@ async function orderDetail(id) {
     <div class="two">
       <div>
         <div class="card order-items"><h2>Productos</h2>
-          ${o.items.map(i => `<div class="it"><img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="muted" style="font-size:13px">Talle: ${esc(i.variant)}</div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
+          ${o.items.map(i => `<div class="it"><img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="muted" style="font-size:13px">Talle: ${esc(i.variant)}</div>` : ''}${i.made_to_order ? `<div style="margin:3px 0"><span class="tag warn">Por encargo${i.mto_days ? ' · ' + esc(i.mto_days) : ''}</span></div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
           <div style="margin-top:12px">
             <div class="kv"><span class="muted">Subtotal</span><span class="num">${m(o.subtotal)}</span></div>
             ${o.discount ? `<div class="kv"><span class="muted">Descuento transferencia</span><span class="num">−${m(o.discount)}</span></div>` : ''}

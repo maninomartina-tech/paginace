@@ -276,3 +276,11 @@ input, select, textarea { font: inherit; color: inherit; }
 @keyframes rp-out { to { opacity: 0; visibility: hidden; } }
 @keyframes rp-up { from { opacity: 0; transform: translateY(18px) scale(.98); } }
 @media (prefers-reduced-motion: reduce) { .regionpick, .regionpick .rp-card { animation: none; } }
+
+/* ---------- Por encargo ---------- */
+.badge.mto { background: var(--camel); color: #fff; }
+.size-mto { display: block; font-size: 9px; letter-spacing: .06em; text-transform: uppercase; color: var(--camel); margin-top: 1px; }
+.size.active .size-mto { color: inherit; }
+.mto-box { background: #F6EEE3; border-left: 3px solid var(--camel); padding: 10px 12px; font-size: 13px; line-height: 1.5; margin-bottom: 12px; }
+.mto-box[hidden] { display: none; }
+.mto-note { color: var(--camel) !important; }

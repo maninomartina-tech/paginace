@@ -24,17 +24,23 @@ function toast(msg) {
 
 // ---------- Carrito ----------
 function saveCart() { localStorage.setItem('jl_cart', JSON.stringify(cart)); renderCart(); }
+// Stock de una talla (o del producto si no tiene tallas). null = sin límite
+const stockFor = (p, variant) => { const v = p.variants.find(x => x.name === variant); return p.variants.length ? (v ? v.stock : 0) : p.stock; };
+// Por encargo: el producto se puede encargar y lo pedido supera el stock
+const isMto = (p, stock, qty = 1) => !!p.made_to_order && stock != null && qty > stock;
+const mtoText = d => T(`Por encargo · se teje para vos${d ? ', demora ' + d : ''}`, `Por encargo · se teje para ti${d ? ', tarda ' + d : ''}`);
 function addToCart(p, variant, qty = 1) {
-  if (p.variants.length && !variant) return toast('Elige una talla');
-  const v = p.variants.find(x => x.name === variant);
-  const max = v ? (v.stock == null ? 20 : v.stock) : (p.stock == null ? 20 : p.stock);
+  if (p.variants.length && !variant) return toast(T('Elegí una talla', 'Elige una talla'));
+  const stock = stockFor(p, variant);
+  const max = p.made_to_order || stock == null ? 20 : stock;
   const ex = cart.find(i => i.product_id === p.id && i.variant === (variant || ''));
   const current = ex ? ex.qty : 0;
   if (current + qty > max) return toast('No queda más stock de esa talla');
-  if (ex) ex.qty += qty;
-  else cart.push({ product_id: p.id, slug: p.slug, name: p.name, price: p.price, image: p.images[0] || '', variant: variant || '', qty, max });
+  if (ex) Object.assign(ex, { qty: current + qty, max, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '' });
+  else cart.push({ product_id: p.id, slug: p.slug, name: p.name, price: p.price, image: p.images[0] || '', variant: variant || '', qty, max, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '' });
   saveCart(); openCart();
 }
+const itemMto = i => i.mto && i.stock != null && i.qty > i.stock;
 const cartSubtotal = () => cart.reduce((a, i) => a + i.price * i.qty, 0);
 
 function renderCart() {
@@ -48,7 +54,7 @@ function renderCart() {
   $('#cartItems').innerHTML = cart.map((i, idx) => `
     <div class="citem">
       <a href="#/producto/${esc(i.slug)}" onclick="closeCart()"><img src="${esc(i.image)}" alt=""></a>
-      <div><div>${esc(i.name)}</div>${i.variant ? `<div class="var">Talla: ${esc(i.variant)}</div>` : ''}
+      <div><div>${esc(i.name)}</div>${i.variant ? `<div class="var">Talla: ${esc(i.variant)}</div>` : ''}${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}
         <div class="qty"><button onclick="chQty(${idx},-1)" aria-label="Restar">−</button><span>${i.qty}</span><button onclick="chQty(${idx},1)" aria-label="Sumar">+</button></div></div>
       <div class="right"><span class="price">${money(i.price * i.qty)}</span><button class="remove" onclick="chQty(${idx},-999)">Quitar</button></div>
     </div>`).join('');
@@ -86,12 +92,13 @@ function priceHtml(p) {
 function card(p) {
   const out = !p.available;
   const sale = p.compare_price && p.compare_price > p.price;
+  const encargo = !out && p.made_to_order && (p.variants.length ? p.variants.every(v => v.stock === 0) : p.stock === 0);
   const quick = out ? '' : (p.variants.length
-    ? `<div class="quick">${p.variants.map(v => `<button ${v.stock === 0 ? 'disabled' : ''} onclick="event.preventDefault();quickAdd(${p.id},'${esc(v.name).replace(/'/g, "\\'")}')">${esc(v.name)}</button>`).join('')}</div>`
+    ? `<div class="quick">${p.variants.map(v => `<button ${v.stock === 0 && !p.made_to_order ? 'disabled' : ''} onclick="event.preventDefault();quickAdd(${p.id},'${esc(v.name).replace(/'/g, "\\'")}')">${esc(v.name)}</button>`).join('')}</div>`
     : `<div class="quick"><button onclick="event.preventDefault();quickAdd(${p.id})">Añadir rápido</button></div>`);
   return `<a class="card" href="#/producto/${esc(p.slug)}">
     <div class="card-img">
-      ${out ? '<span class="badge out">Sin stock</span>' : sale ? '<span class="badge">Sale</span>' : ''}
+      ${out ? '<span class="badge out">Sin stock</span>' : encargo ? '<span class="badge mto">Por encargo</span>' : sale ? '<span class="badge">Sale</span>' : ''}
       <img src="${esc(p.images[0] || '/img/logo.png')}" alt="${esc(p.name)}" loading="lazy">
       ${p.images[1] ? `<img class="alt" src="${esc(p.images[1])}" alt="" loading="lazy">` : ''}
       ${quick}
@@ -437,7 +444,7 @@ async function product(slug) {
   if (!p) { try { p = await api('/api/products/' + encodeURIComponent(slug)); } catch { return notFound(); } }
   const s = STORE.settings;
   const disc = Number(s.transfer_discount || 0);
-  let variant = p.variants.length === 1 && p.variants[0].stock !== 0 ? p.variants[0].name : '';
+  let variant = p.variants.length === 1 && (p.variants[0].stock !== 0 || p.made_to_order) ? p.variants[0].name : '';
   let qty = 1;
   const related = PRODUCTS.filter(x => x.id !== p.id && x.category_slug === p.category_slug).concat(PRODUCTS.filter(x => x.id !== p.id && x.category_slug !== p.category_slug)).slice(0, 4);
   document.title = p.name + ' — Juana Love Macramé';
@@ -450,8 +457,9 @@ async function product(slug) {
         ${priceHtml(p)}
         ${disc && (STORE.payments || []).includes('transferencia') ? `<div class="transfer">${money(p.price * (1 - disc / 100))} pagando por transferencia (-${disc}%)</div>` : ''}
         <div class="desc">${esc(p.description)}</div>
-        ${p.variants.length ? `<div class="sizes-label">Talla</div><div class="sizes">${p.variants.map(v => `<button class="size ${v.name === variant ? 'active' : ''}" data-v="${esc(v.name)}" ${v.stock === 0 ? 'disabled' : ''}>${esc(v.name)}</button>`).join('')}</div>` : ''}
+        ${p.variants.length ? `<div class="sizes-label">Talla</div><div class="sizes">${p.variants.map(v => `<button class="size ${v.name === variant ? 'active' : ''}" data-v="${esc(v.name)}" ${v.stock === 0 && !p.made_to_order ? 'disabled' : ''} ${v.stock === 0 && p.made_to_order ? `title="Por encargo"` : ''}>${esc(v.name)}${v.stock === 0 && p.made_to_order ? '<small class="size-mto">encargo</small>' : ''}</button>`).join('')}</div>` : ''}
         ${p.available ? `<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><div class="qty"><button id="qm">−</button><span id="qv">1</span><button id="qp">+</button></div><span class="muted" id="stockMsg"></span></div>
+          <div class="mto-box" id="mtoBox" hidden></div>
           <button class="btn block" id="addBtn">Agregar al carrito</button>`
           : `<button class="btn block" disabled>Sin stock</button>`}
         <a class="btn ghost block" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}?text=${encodeURIComponent('¡Hola! Quiero consultar por ' + p.name)}">Consultar por WhatsApp</a>
@@ -464,11 +472,16 @@ async function product(slug) {
       </div>
     </section>
     ${related.length ? `<div class="section-head"><h2>También te puede gustar</h2><a href="#/tienda">Ver todo</a></div><section class="grid">${related.map(card).join('')}</section>` : ''}`;
-  const stockOf = () => { const v = p.variants.find(x => x.name === variant); return v ? v.stock : p.stock; };
+  const stockOf = () => { const v = p.variants.find(x => x.name === variant); return v ? v.stock : (p.variants.length ? null : p.stock); };
   const upd = () => {
-    const st = stockOf();
+    const st = stockOf(), mto = (!p.variants.length || variant) && isMto(p, st, qty);
     $('#qv') && ($('#qv').textContent = qty);
-    $('#stockMsg') && ($('#stockMsg').textContent = st != null && st <= 3 && st > 0 ? `¡Quedan ${st}!` : '');
+    $('#stockMsg') && ($('#stockMsg').textContent = !mto && st != null && st <= 3 && st > 0 ? `¡Quedan ${st}!` : '');
+    if ($('#mtoBox')) {
+      $('#mtoBox').hidden = !mto;
+      $('#mtoBox').innerHTML = mto ? `<b>Por encargo</b>${st > 0 ? T(` Hay ${st} en stock; el resto se teje para vos.`, ` Hay ${st} en stock; el resto se teje para ti.`) : T(' Esta pieza se teje a mano cuando la pedís.', ' Esta pieza se teje a mano cuando la pides.')}${p.mto_days ? ` ${T('Demora', 'Tarda')} aprox. <b>${esc(p.mto_days)}</b> y después se envía.` : ''}` : '';
+      $('#addBtn').textContent = mto ? 'Encargar' : 'Agregar al carrito';
+    }
   };
   app.querySelectorAll('.size').forEach(b => b.onclick = () => {
     variant = b.dataset.v; qty = 1;
@@ -476,7 +489,7 @@ async function product(slug) {
   });
   if ($('#qm')) {
     $('#qm').onclick = () => { qty = Math.max(1, qty - 1); upd(); };
-    $('#qp').onclick = () => { const st = stockOf(); qty = Math.min(st == null ? 20 : st, qty + 1); upd(); };
+    $('#qp').onclick = () => { const st = stockOf(); qty = Math.min(st == null || p.made_to_order ? 20 : st, qty + 1); upd(); };
     $('#addBtn').onclick = () => addToCart(p, variant, qty);
   }
   app.querySelectorAll('.pgallery img').forEach(img => img.onclick = () => {
@@ -531,7 +544,7 @@ function checkout() {
       </div>
       <aside class="summary">
         <h3 style="margin-top:0">Resumen</h3>
-        ${cart.map(i => `<div class="citem"><img src="${esc(i.image)}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="var">Talla ${esc(i.variant)}</div>` : ''}<div class="var">x${i.qty}</div></div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
+        ${cart.map(i => `<div class="citem"><img src="${esc(i.image)}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="var">Talla ${esc(i.variant)}</div>` : ''}<div class="var">x${i.qty}</div>${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}</div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
         <div style="margin-top:16px" id="totals"></div>
         <button class="btn block" id="payBtn" type="submit">Confirmar pedido</button>
         <p class="muted" style="font-size:12px;margin-top:10px">Reservamos tus productos al confirmar. ${T('Precios finales.', 'Precios con IVA incluido.')}</p>
@@ -619,6 +632,7 @@ function thanks() {
     <p class="muted">Pedido #${o.number}</p>
     <h1>¡Gracias, ${esc(String(o.name).split(' ')[0])}!</h1>
     <p style="margin-top:16px">${T('Recibimos tu pedido y reservamos tus productos.', 'Hemos recibido tu pedido y reservado tus productos.')}</p>
+    ${(o.items || []).some(i => i.made_to_order) ? `<div class="box mto-box" style="text-align:left"><b>Tu pedido incluye piezas por encargo.</b> ${T('Las empezamos a tejer cuando se acredita el pago', 'Las empezamos a tejer cuando se confirma el pago')}${[...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].length ? ` y están listas en aprox. ${esc([...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].join(' / '))}` : ''}. ${T('Te avisamos cuando salgan.', 'Te avisamos cuando salgan.')}</div>` : ''}
     <div class="box">${box}</div>
     <a class="btn ${p.method === 'paypal' && !paid ? 'ghost' : ''}" target="_blank" rel="noopener" href="https://wa.me/${esc(o.whatsapp)}?text=${encodeURIComponent(msg)}">Escribir por WhatsApp</a>
     <p style="margin-top:20px"><a href="#/tienda" style="text-decoration:underline">Seguir comprando</a></p></div>`;
@@ -842,7 +856,8 @@ function applyRegion(r) {
   let cartRegion = null; try { cartRegion = localStorage.getItem('jl_cart_region'); } catch {}
   if (cartRegion && cartRegion !== r) cart = [];
   try { localStorage.setItem('jl_cart_region', r); } catch {}
-  cart = cart.filter(i => PRODUCTS.some(p => p.id === i.product_id)).map(i => ({ ...i, price: PRODUCTS.find(p => p.id === i.product_id).price }));
+  cart = cart.filter(i => PRODUCTS.some(p => p.id === i.product_id)).map(i => { const p = PRODUCTS.find(p => p.id === i.product_id), stock = stockFor(p, i.variant);
+    return { ...i, price: p.price, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '', max: p.made_to_order || stock == null ? 20 : stock }; });
   localStorage.setItem('jl_cart', JSON.stringify(cart));
   const s = STORE.settings;
   $('#announce').textContent = s.announcement || '';
