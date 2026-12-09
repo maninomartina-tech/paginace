@@ -134,7 +134,8 @@ async function products() {
       list.find(p => p.id == i.dataset.vis).visible = i.checked;
       toast(i.checked ? 'Producto visible en la tienda' : 'Producto oculto');
     });
-    $('#plist').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    $('#plist').querySelectorAll('[data-del]').forEach(b => b.onclick = async e => {
+      e.stopPropagation(); // que no abra el producto al tocar "Borrar"
       const p = list.find(x => x.id == b.dataset.del);
       if (!await confirmBox('¿Borrar producto?', `"${p.name}" se va a eliminar de la tienda. Esta acción no se puede deshacer.`, 'Borrar', true)) return;
       await api('/api/admin/products/' + p.id, { method: 'DELETE' });
@@ -491,6 +492,12 @@ async function settings() {
           <input type="file" id="bannerFile" accept="image/*" hidden>
           <div class="hint" style="margin-top:8px">Usá fotos horizontales. Los 3 textos aparecen sobre la foto (izquierda, centro, derecha).</div>
         </div>
+        <div class="card"><h2>Copia de seguridad <small>Productos, ventas, clientes y configuración</small></h2>
+          <p class="muted" style="font-size:13px;margin-bottom:12px">Los datos no se borran al actualizar la tienda. Igual conviene descargar una copia cada tanto (por ejemplo, una vez por mes) y guardarla en el celular o en Drive.</p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="bkDown">Descargar copia</button><button type="button" class="btn" id="bkUp">Restaurar una copia…</button></div>
+          <input type="file" id="bkFile" accept="application/json,.json" hidden>
+          <div class="hint" style="margin-top:8px">Las fotos quedan guardadas en la tienda; la copia guarda sus links.</div>
+        </div>
         <div class="card"><h2>Textos y contacto</h2>
           ${F('about', 'Sobre nosotras', '', 'textarea')}
           <div class="f-row">${F('instagram', 'Instagram', 'Usuario, sin @')}${F('email', 'Email', '', 'email')}</div>
@@ -553,6 +560,20 @@ async function settings() {
   let tab = sessionStorage.getItem('jl_stab') || 'general';
   const showTab = t => { tab = t; sessionStorage.setItem('jl_stab', t); view.querySelectorAll('[data-tab]').forEach(d => d.style.display = d.dataset.tab === t ? '' : 'none'); view.querySelectorAll('#stabs [data-t]').forEach(b => b.classList.toggle('active', b.dataset.t === t)); };
   view.querySelectorAll('#stabs [data-t]').forEach(b => b.onclick = () => showTab(b.dataset.t));
+  $('#bkDown').onclick = async () => {
+    const data = await api('/api/admin/backup');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
+    a.download = `juana-love-copia-${new Date().toISOString().slice(0, 10)}.json`; a.click();
+    toast('Copia descargada ✓');
+  };
+  $('#bkUp').onclick = () => $('#bkFile').click();
+  $('#bkFile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    let data; try { data = JSON.parse(await f.text()); } catch { toast('Ese archivo no es una copia de la tienda'); return; }
+    if (!await confirmBox('¿Restaurar esta copia?', 'Se reemplazan TODOS los productos, ventas y la configuración actuales por los de la copia. Conviene descargar una copia de lo actual antes.', 'Restaurar', true)) return;
+    try { const r = await api('/api/admin/restore', { method: 'POST', body: data }); toast(`Copia restaurada: ${r.products} productos, ${r.orders} ventas ✓`); setTimeout(() => location.reload(), 1200); }
+    catch (ex) { toast(ex.message); }
+  };
   showTab(tab);
   let banners = [];
   try { banners = JSON.parse(s.banners || '[]'); } catch {}
