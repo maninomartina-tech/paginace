@@ -2,7 +2,8 @@
 const $ = s => document.querySelector(s);
 const app = $('#app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+let MONEY = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
+const money = n => { const v = Math.round((Number(n) || 0) * 100) / 100; return MONEY.format(v).replace(/[.,]00(?=\D*$)/, ''); };
 let STORE = { settings: {}, categories: [] };
 let PRODUCTS = [];
 let cart = JSON.parse(localStorage.getItem('jl_cart') || '[]');
@@ -22,12 +23,12 @@ function toast(msg) {
 // ---------- Carrito ----------
 function saveCart() { localStorage.setItem('jl_cart', JSON.stringify(cart)); renderCart(); }
 function addToCart(p, variant, qty = 1) {
-  if (p.variants.length && !variant) return toast('Elegí un talle');
+  if (p.variants.length && !variant) return toast('Elige una talla');
   const v = p.variants.find(x => x.name === variant);
   const max = v ? (v.stock == null ? 20 : v.stock) : (p.stock == null ? 20 : p.stock);
   const ex = cart.find(i => i.product_id === p.id && i.variant === (variant || ''));
   const current = ex ? ex.qty : 0;
-  if (current + qty > max) return toast('No hay más stock de ese talle');
+  if (current + qty > max) return toast('No queda más stock de esa talla');
   if (ex) ex.qty += qty;
   else cart.push({ product_id: p.id, slug: p.slug, name: p.name, price: p.price, image: p.images[0] || '', variant: variant || '', qty, max });
   saveCart(); openCart();
@@ -45,12 +46,12 @@ function renderCart() {
   $('#cartItems').innerHTML = cart.map((i, idx) => `
     <div class="citem">
       <a href="#/producto/${esc(i.slug)}" onclick="closeCart()"><img src="${esc(i.image)}" alt=""></a>
-      <div><div>${esc(i.name)}</div>${i.variant ? `<div class="var">Talle: ${esc(i.variant)}</div>` : ''}
+      <div><div>${esc(i.name)}</div>${i.variant ? `<div class="var">Talla: ${esc(i.variant)}</div>` : ''}
         <div class="qty"><button onclick="chQty(${idx},-1)" aria-label="Restar">−</button><span>${i.qty}</span><button onclick="chQty(${idx},1)" aria-label="Sumar">+</button></div></div>
       <div class="right"><span class="price">${money(i.price * i.qty)}</span><button class="remove" onclick="chQty(${idx},-999)">Quitar</button></div>
     </div>`).join('');
   const sub = cartSubtotal(), free = Number(s.free_shipping_from || 0);
-  const missing = free && sub < free ? `<p class="muted" style="margin-bottom:10px">Te faltan ${money(free - sub)} para el envío gratis.</p>` : (free ? `<p style="margin-bottom:10px;color:var(--oliva)">¡Tenés envío gratis!</p>` : '');
+  const missing = free && sub < free ? `<p class="muted" style="margin-bottom:10px">Te faltan ${money(free - sub)} para el envío gratis.</p>` : (free ? `<p style="margin-bottom:10px;color:var(--oliva)">¡Tienes envío gratis!</p>` : '');
   $('#cartFoot').innerHTML = `${missing}
     <div class="row"><span>Envío</span><span class="muted">Se calcula en el checkout</span></div>
     <div class="row total"><span>Subtotal</span><span class="price">${money(sub)}</span></div>
@@ -85,7 +86,7 @@ function card(p) {
   const sale = p.compare_price && p.compare_price > p.price;
   const quick = out ? '' : (p.variants.length
     ? `<div class="quick">${p.variants.map(v => `<button ${v.stock === 0 ? 'disabled' : ''} onclick="event.preventDefault();quickAdd(${p.id},'${esc(v.name).replace(/'/g, "\\'")}')">${esc(v.name)}</button>`).join('')}</div>`
-    : `<div class="quick"><button onclick="event.preventDefault();quickAdd(${p.id})">Agregar rápido</button></div>`);
+    : `<div class="quick"><button onclick="event.preventDefault();quickAdd(${p.id})">Añadir rápido</button></div>`);
   return `<a class="card" href="#/producto/${esc(p.slug)}">
     <div class="card-img">
       ${out ? '<span class="badge out">Sin stock</span>' : sale ? '<span class="badge">Sale</span>' : ''}
@@ -119,16 +120,16 @@ function home() {
       </div>`).join('')}
     </section>
     <div class="section-head"><h2>Nuevos ingresos</h2><a href="#/tienda">Ver todo</a></div>
-    <section class="grid">${featured.map(card).join('') || '<div class="empty">Pronto vas a ver productos acá.</div>'}</section>
+    <section class="grid">${featured.map(card).join('') || '<div class="empty">Pronto verás productos aquí.</div>'}</section>
     ${cats.length === 2 ? `<section class="split" style="margin-top:40px">${cats.map(c => {
       const p = PRODUCTS.find(p => p.category_slug === c.slug);
       return `<a href="#/tienda/${esc(c.slug)}"><img src="${esc(p.images[0])}" alt="" loading="lazy"><span>${esc(c.name)}</span></a>`;
     }).join('')}</section>` : ''}
     <section class="manifesto"><p>Cada pieza se anuda <em>a mano</em>, nudo por nudo, en hilos de algodón y colores de la tierra.</p></section>
     <section class="perks">
-      <div><b>Envíos a todo el país</b>${Number(s.free_shipping_from) ? `Gratis desde ${money(s.free_shipping_from)}` : 'Despachamos en 48 hs hábiles'}</div>
-      <div><b>${Number(s.transfer_discount) ? s.transfer_discount + '% off' : 'Transferencia'}</b>${Number(s.transfer_discount) ? 'Pagando por transferencia' : 'Pagá como prefieras'}</div>
-      <div><b>Hecho a mano</b>Piezas únicas tejidas en Argentina</div>
+      <div><b>Envíos a toda España</b>${Number(s.free_shipping_from) ? `Gratis desde ${money(s.free_shipping_from)}` : esc(s.shipping_days)}</div>
+      <div><b>Paga como prefieras</b>${(STORE.payments || []).map(m => PAY_LABEL[m]).join(' · ')}</div>
+      <div><b>Hecho a mano</b>Piezas únicas, tejidas nudo a nudo</div>
     </section>`;
   introAnim(s.intro_style || 'tejido');
 }
@@ -145,7 +146,7 @@ function weaveIntro() {
   const W = innerWidth, H = innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
   const cv = document.createElement('canvas');
   cv.className = 'sand'; cv.width = W * dpr; cv.height = H * dpr;
-  cv.setAttribute('aria-label', 'Deslizá para entrar');
+  cv.setAttribute('aria-label', 'Desliza para entrar');
   document.body.appendChild(cv);
   const ctx = cv.getContext('2d'); ctx.scale(dpr, dpr);
   const root = document.documentElement; root.style.overflow = 'hidden';
@@ -235,7 +236,7 @@ function weaveIntro() {
       if (tp > 0) drawTag(tag.x, tag.y - (1 - tp) * 30, Math.sin(t * 1.6) * .025, tp);
       if (t > 2) {
         ctx.fillStyle = `rgba(91,58,41,${.55 + Math.sin(t * 3) * .25})`; ctx.font = '500 12px "DM Sans", sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('DESLIZÁ PARA DESTEJER ↓', W / 2, H - 34);
+        ctx.fillText('DESLIZA PARA DESCUBRIR ↓', W / 2, H - 34);
       }
       requestAnimationFrame(frame);
       return;
@@ -287,7 +288,7 @@ function sandIntro() {
   const W = innerWidth, H = innerHeight;
   const cv = document.createElement('canvas');
   cv.className = 'sand'; cv.width = W; cv.height = H;
-  cv.setAttribute('aria-label', 'Deslizá para entrar');
+  cv.setAttribute('aria-label', 'Desliza para entrar');
   document.body.appendChild(cv);
   const ctx = cv.getContext('2d');
   const root = document.documentElement;
@@ -318,7 +319,7 @@ function sandIntro() {
     engrave('Juana Love', `500 ${big}px "Cormorant Garamond", Georgia, serif`, W / 2, H * 0.46);
     engrave('macrame', `${big * 0.55}px Allura, cursive`, W / 2 + big * 1.4, H * 0.46 + big * 0.62);
     t.font = '500 12px "DM Sans", sans-serif'; t.fillStyle = 'rgba(91,58,41,.75)';
-    t.fillText('DESLIZÁ PARA DESCUBRIR', W / 2, H - 46);
+    t.fillText('DESLIZA PARA DESCUBRIR', W / 2, H - 46);
   };
   ctx.drawImage(tex, 0, 0);
   const fontsReady = document.fonts ? Promise.all([document.fonts.load('500 40px "Cormorant Garamond"'), document.fonts.load('40px Allura'), document.fonts.load('500 12px "DM Sans"')]) : Promise.resolve();
@@ -443,16 +444,17 @@ async function product(slug) {
       <div><h1>${esc(p.name)}</h1>${p.category_name ? `<div class="cat">${esc(p.category_name)}</div>` : ''}</div>
       <div class="pinfo">
         ${priceHtml(p)}
-        ${disc ? `<div class="transfer">${money(p.price * (1 - disc / 100))} pagando con transferencia (${disc}% off)</div>` : ''}
+        ${disc && (STORE.payments || []).includes('transferencia') ? `<div class="transfer">${money(p.price * (1 - disc / 100))} pagando por transferencia (-${disc}%)</div>` : ''}
         <div class="desc">${esc(p.description)}</div>
-        ${p.variants.length ? `<div class="sizes-label">Talle</div><div class="sizes">${p.variants.map(v => `<button class="size ${v.name === variant ? 'active' : ''}" data-v="${esc(v.name)}" ${v.stock === 0 ? 'disabled' : ''}>${esc(v.name)}</button>`).join('')}</div>` : ''}
+        ${p.variants.length ? `<div class="sizes-label">Talla</div><div class="sizes">${p.variants.map(v => `<button class="size ${v.name === variant ? 'active' : ''}" data-v="${esc(v.name)}" ${v.stock === 0 ? 'disabled' : ''}>${esc(v.name)}</button>`).join('')}</div>` : ''}
         ${p.available ? `<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px"><div class="qty"><button id="qm">−</button><span id="qv">1</span><button id="qp">+</button></div><span class="muted" id="stockMsg"></span></div>
-          <button class="btn block" id="addBtn">Agregar a la bolsa</button>`
+          <button class="btn block" id="addBtn">Añadir a la bolsa</button>`
           : `<button class="btn block" disabled>Sin stock</button>`}
-        <a class="btn ghost block" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}?text=${encodeURIComponent('Hola! Quiero consultar por ' + p.name)}">Consultar por WhatsApp</a>
+        <a class="btn ghost block" style="margin-top:8px" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}?text=${encodeURIComponent('¡Hola! Quiero consultar por ' + p.name)}">Consultar por WhatsApp</a>
         <div class="pmeta">
-          <details><summary>Envíos</summary><p>Enviamos a todo el país. ${Number(s.free_shipping_from) ? `Envío gratis en compras desde ${money(s.free_shipping_from)}. ` : ''}${esc(s.pickup_address)}.</p></details>
-          <details><summary>Medios de pago</summary><p>Transferencia bancaria${disc ? ` (${disc}% de descuento)` : ''}, Mercado Pago o efectivo al retirar.</p></details>
+          <details><summary>Envíos</summary><p>Enviamos a toda España (${esc(s.shipping_days)}). ${Number(s.free_shipping_from) ? `Envío gratis en pedidos desde ${money(s.free_shipping_from)}. ` : ''}${esc(s.pickup_address)}.</p></details>
+          <details><summary>Medios de pago</summary><p>${(STORE.payments || []).map(m => PAY_LABEL[m]).join(', ')}.</p></details>
+          <details><summary>Devoluciones</summary><p>Tienes 14 días para devolver tu pedido. <a href="#/devoluciones" style="text-decoration:underline">Ver condiciones</a>.</p></details>
           <details><summary>Cuidados</summary><p>Lavar a mano con agua fría y jabón neutro. Secar a la sombra, en horizontal. No usar secarropas.</p></details>
         </div>
       </div>
@@ -480,54 +482,64 @@ async function product(slug) {
   upd();
 }
 
+const PAY_LABEL = { paypal: 'PayPal', bizum: 'Bizum', transferencia: 'Transferencia bancaria', efectivo: 'Efectivo' };
+const PAY_HINT = {
+  paypal: 'Tarjeta o cuenta PayPal. El pago se confirma al instante.',
+  bizum: 'Te mostramos el número al confirmar el pedido.',
+  transferencia: 'Te mostramos el IBAN al confirmar el pedido.',
+  efectivo: 'Solo para recogida en persona.',
+};
+
 function checkout() {
-  const s = STORE.settings;
-  if (!cart.length) { app.innerHTML = `<div class="done"><h1>Tu bolsa está vacía</h1><p style="margin:20px 0">Sumá algo lindo antes de finalizar.</p><a class="btn" href="#/tienda">Ir a la tienda</a></div>`; return; }
-  const saved = JSON.parse(localStorage.getItem('jl_customer') || '{}');
-  let ship = saved.shipping_method || 'envio', pay = saved.payment_method || 'transferencia';
+  const s = STORE.settings, pays = STORE.payments || [];
+  if (!cart.length) { app.innerHTML = `<div class="done"><h1>Tu bolsa está vacía</h1><p style="margin:20px 0">Añade algo bonito antes de finalizar.</p><a class="btn" href="#/tienda">Ir a la tienda</a></div>`; return; }
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('jl_customer') || '{}'); } catch {}
+  let ship = saved.shipping_method === 'recogida' ? 'recogida' : 'envio';
+  let pay = pays.includes(saved.payment_method) ? saved.payment_method : pays[0];
   const disc = Number(s.transfer_discount || 0);
   app.innerHTML = `
     <form class="checkout" id="ckForm" novalidate>
       <div>
-        <h1>Checkout</h1>
+        <h1>Finalizar compra</h1>
         <h3>1. Tus datos</h3>
         <div class="fields">
-          <div class="field full"><label>Nombre y apellido *</label><input name="customer_name" required autocomplete="name"></div>
+          <div class="field full"><label>Nombre y apellidos *</label><input name="customer_name" required autocomplete="name"></div>
           <div class="field"><label>Email *</label><input name="customer_email" type="email" required autocomplete="email"></div>
-          <div class="field"><label>Teléfono / WhatsApp *</label><input name="customer_phone" type="tel" required autocomplete="tel"></div>
-          <div class="field"><label>DNI</label><input name="customer_dni" inputmode="numeric"></div>
+          <div class="field"><label>Teléfono / WhatsApp *</label><input name="customer_phone" type="tel" required autocomplete="tel" placeholder="+34 600 000 000"></div>
+          <div class="field"><label>DNI / NIE (opcional)</label><input name="customer_dni"></div>
         </div>
         <h3>2. Entrega</h3>
-        <label class="opt" data-ship="envio"><input type="radio" name="shipping_method" value="envio"><div><b>Envío a domicilio</b><small>Correo a todo el país · 3 a 7 días hábiles</small></div><span class="r" id="shipPrice"></span></label>
-        <label class="opt" data-ship="retiro"><input type="radio" name="shipping_method" value="retiro"><div><b>Retiro</b><small>${esc(s.pickup_address)}</small></div><span class="r">Gratis</span></label>
+        <label class="opt" data-ship="envio"><input type="radio" name="shipping_method" value="envio"><div><b>Envío a domicilio</b><small>Dentro de España · ${esc(s.shipping_days)}</small></div><span class="r" id="shipPrice"></span></label>
+        <label class="opt" data-ship="recogida"><input type="radio" name="shipping_method" value="recogida"><div><b>Recogida en persona</b><small>${esc(s.pickup_address)}</small></div><span class="r">Gratis</span></label>
         <div class="fields" id="addr" style="margin-top:12px">
-          <div class="field full"><label>Calle, número, piso/depto *</label><input name="address" autocomplete="street-address"></div>
+          <div class="field full"><label>Dirección (calle, número, piso) *</label><input name="address" autocomplete="street-address"></div>
           <div class="field"><label>Ciudad *</label><input name="city" autocomplete="address-level2"></div>
           <div class="field"><label>Provincia *</label><input name="province" autocomplete="address-level1"></div>
-          <div class="field"><label>Código postal *</label><input name="zip" autocomplete="postal-code"></div>
+          <div class="field"><label>Código postal *</label><input name="zip" inputmode="numeric" autocomplete="postal-code" maxlength="5"></div>
         </div>
         <h3>3. Pago</h3>
-        <label class="opt" data-pay="transferencia"><input type="radio" name="payment_method" value="transferencia"><div><b>Transferencia bancaria</b><small>Te mostramos el alias al confirmar</small></div>${disc ? `<span class="r" style="color:var(--oliva)">${disc}% off</span>` : ''}</label>
-        <label class="opt" data-pay="mercadopago"><input type="radio" name="payment_method" value="mercadopago"><div><b>Mercado Pago</b><small>Tarjetas de crédito, débito o dinero en cuenta</small></div></label>
-        <label class="opt" data-pay="efectivo"><input type="radio" name="payment_method" value="efectivo"><div><b>Efectivo</b><small>Solo para retiro</small></div></label>
-        <div class="field" style="margin-top:16px"><label>Notas para la compra (opcional)</label><textarea name="notes" rows="2"></textarea></div>
+        ${pays.map(m => `<label class="opt" data-pay="${m}"><input type="radio" name="payment_method" value="${m}"><div><b>${PAY_LABEL[m]}</b><small>${PAY_HINT[m]}</small></div>${m === 'transferencia' && disc ? `<span class="r" style="color:var(--oliva)">-${disc}%</span>` : ''}</label>`).join('') || '<p class="muted">Todavía no hay medios de pago activos. Escríbenos por WhatsApp.</p>'}
+        <div class="field" style="margin-top:16px"><label>Notas para el pedido (opcional)</label><textarea name="notes" rows="2"></textarea></div>
+        <label class="terms"><input type="checkbox" name="accept_terms"> <span>He leído y acepto la <a href="#/privacidad" target="_blank">política de privacidad</a> y las <a href="#/devoluciones" target="_blank">condiciones de compra y devoluciones</a>.</span></label>
         <div id="ckErr"></div>
       </div>
       <aside class="summary">
         <h3 style="margin-top:0">Resumen</h3>
-        ${cart.map(i => `<div class="citem"><img src="${esc(i.image)}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="var">Talle ${esc(i.variant)}</div>` : ''}<div class="var">x${i.qty}</div></div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
+        ${cart.map(i => `<div class="citem"><img src="${esc(i.image)}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="var">Talla ${esc(i.variant)}</div>` : ''}<div class="var">x${i.qty}</div></div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
         <div style="margin-top:16px" id="totals"></div>
-        <button class="btn block" id="payBtn" type="submit">Confirmar compra</button>
-        <p class="muted" style="font-size:12px;margin-top:10px">Al confirmar reservamos tu pedido y te contactamos por WhatsApp.</p>
+        <button class="btn block" id="payBtn" type="submit">Confirmar pedido</button>
+        <p class="muted" style="font-size:12px;margin-top:10px">Reservamos tus productos al confirmar. Precios con IVA incluido.</p>
       </aside>
     </form>`;
   const f = $('#ckForm');
-  for (const [k, v] of Object.entries(saved)) if (f.elements[k] && f.elements[k].type !== 'radio') f.elements[k].value = v;
+  for (const [k, v] of Object.entries(saved)) if (f.elements[k] && f.elements[k].type !== 'radio' && f.elements[k].type !== 'checkbox') f.elements[k].value = v;
   const calc = () => {
+    if (pay === 'efectivo' && ship !== 'recogida') pay = pays.find(m => m !== 'efectivo');
     const sub = cartSubtotal();
     const free = Number(s.free_shipping_from || 0);
     const shipCost = ship === 'envio' ? (free && sub >= free ? 0 : Number(s.shipping_cost || 0)) : 0;
-    const d = pay === 'transferencia' ? Math.round(sub * disc / 100) : 0;
+    const d = pay === 'transferencia' ? Math.round(sub * disc) / 100 : 0;
     $('#shipPrice').textContent = free && sub >= free ? 'Gratis' : money(s.shipping_cost);
     $('#totals').innerHTML = `<div class="row"><span>Subtotal</span><span class="price">${money(sub)}</span></div>
       ${d ? `<div class="row" style="color:var(--oliva)"><span>Descuento transferencia</span><span>−${money(d)}</span></div>` : ''}
@@ -536,71 +548,156 @@ function checkout() {
     $('#addr').style.display = ship === 'envio' ? '' : 'none';
     f.querySelectorAll('[data-ship]').forEach(o => { o.classList.toggle('active', o.dataset.ship === ship); o.querySelector('input').checked = o.dataset.ship === ship; });
     f.querySelectorAll('[data-pay]').forEach(o => {
-      const dis = o.dataset.pay === 'efectivo' && ship !== 'retiro';
+      const dis = o.dataset.pay === 'efectivo' && ship !== 'recogida';
       o.style.opacity = dis ? .45 : 1; o.querySelector('input').disabled = dis;
       o.classList.toggle('active', o.dataset.pay === pay); o.querySelector('input').checked = o.dataset.pay === pay;
     });
   };
-  f.querySelectorAll('[data-ship] input').forEach(i => i.onchange = () => { ship = i.value; if (ship !== 'retiro' && pay === 'efectivo') pay = 'transferencia'; calc(); });
+  f.querySelectorAll('[data-ship] input').forEach(i => i.onchange = () => { ship = i.value; calc(); });
   f.querySelectorAll('[data-pay] input').forEach(i => i.onchange = () => { pay = i.value; calc(); });
   calc();
   f.onsubmit = async e => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(f));
-    data.shipping_method = ship; data.payment_method = pay;
+    data.shipping_method = ship; data.payment_method = pay; data.accept_terms = f.elements.accept_terms.checked;
     const err = msg => { $('#ckErr').innerHTML = `<div class="error">${esc(msg)}</div>`; };
-    if (!data.customer_name || !data.customer_email || !data.customer_phone) return err('Completá nombre, email y teléfono.');
-    if (!/^\S+@\S+\.\S+$/.test(data.customer_email)) return err('Revisá el email.');
-    if (ship === 'envio' && !(data.address && data.city && data.province && data.zip)) return err('Completá la dirección de envío.');
-    localStorage.setItem('jl_customer', JSON.stringify({ ...data, notes: '' }));
+    if (!data.customer_name || !data.customer_email || !data.customer_phone) return err('Completa nombre, email y teléfono.');
+    if (!/^\S+@\S+\.\S+$/.test(data.customer_email)) return err('Revisa el email.');
+    if (ship === 'envio' && !(data.address && data.city && data.province && data.zip)) return err('Completa la dirección de envío.');
+    if (!pay) return err('Elige un medio de pago.');
+    if (!data.accept_terms) return err('Tienes que aceptar la política de privacidad y las condiciones de compra.');
+    try { localStorage.setItem('jl_customer', JSON.stringify({ ...data, notes: '', accept_terms: '' })); } catch {}
     $('#payBtn').disabled = true; $('#payBtn').textContent = 'Procesando…';
     try {
       const order = await api('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, items: cart.map(i => ({ product_id: i.product_id, variant: i.variant, qty: i.qty })) }) });
       cart = []; saveCart();
-      sessionStorage.setItem('jl_last_order', JSON.stringify({ ...order, name: data.customer_name }));
+      try { sessionStorage.setItem('jl_last_order', JSON.stringify(order)); } catch {}
+      window.__lastOrder = order;
       PRODUCTS = await api('/api/products');
       location.hash = '#/gracias';
-    } catch (ex) { err(ex.message); $('#payBtn').disabled = false; $('#payBtn').textContent = 'Confirmar compra'; }
+    } catch (ex) { err(ex.message); $('#payBtn').disabled = false; $('#payBtn').textContent = 'Confirmar pedido'; }
   };
 }
 
+function copyBtn(text, label) { return `<button type="button" class="copy" data-copy="${esc(text)}" data-label="${esc(label)}">Copiar</button>`; }
+
 function thanks() {
-  const o = JSON.parse(sessionStorage.getItem('jl_last_order') || 'null');
+  let o = window.__lastOrder;
+  try { o = o || JSON.parse(sessionStorage.getItem('jl_last_order') || 'null'); } catch {}
   if (!o) { location.hash = '#/'; return; }
-  const p = o.payment;
-  const msg = `Hola! Hice la compra #${o.number} por ${money(o.total)} a nombre de ${o.name}.` + (p.method === 'transferencia' ? ' Te envío el comprobante.' : '');
+  const p = o.payment, paid = o.paid;
+  const ref = `Pedido ${o.number}`;
+  const msg = `¡Hola! Hice el pedido #${o.number} por ${money(o.total)} a nombre de ${o.name}.` + (['transferencia', 'bizum'].includes(p.method) && !paid ? ' Te envío el comprobante.' : '');
   let box = '';
-  if (p.method === 'transferencia') box = `<p><b>Transferí ${money(o.total)} a:</b></p>
-    <p>Alias: <b>${esc(p.alias)}</b> <button class="copy" onclick="navigator.clipboard.writeText('${esc(p.alias)}');toast('Alias copiado')">Copiar</button></p>
-    ${p.cbu ? `<p>CBU/CVU: <b>${esc(p.cbu)}</b> <button class="copy" onclick="navigator.clipboard.writeText('${esc(p.cbu)}');toast('CBU copiado')">Copiar</button></p>` : ''}
-    <p>Titular: ${esc(p.holder)}</p><p class="muted" style="margin-top:10px">Mandanos el comprobante por WhatsApp y despachamos tu pedido.</p>`;
-  else if (p.method === 'mercadopago') box = p.mp_link
-    ? `<p><b>Pagá ${money(o.total)} con Mercado Pago:</b></p><p style="margin-top:12px"><a class="btn" href="${esc(p.mp_link)}" target="_blank" rel="noopener">Pagar con Mercado Pago</a></p>`
-    : `<p>Te enviamos el link de pago de Mercado Pago por WhatsApp en breve.</p>`;
-  else box = `<p>Pagás ${money(o.total)} en efectivo al retirar. Te escribimos para coordinar.</p>`;
+  if (paid) box = `<p><b>¡Pago recibido!</b> Ya estamos preparando tu pedido. Te escribiremos por WhatsApp o email.</p>`;
+  else if (p.method === 'paypal') box = `<p><b>Paga ${money(o.total)} con PayPal</b> para confirmar tu pedido:</p><div id="ppBox" style="margin-top:14px;max-width:420px"></div><div id="ppErr"></div>`;
+  else if (p.method === 'bizum') box = `<p><b>Envía ${money(o.total)} por Bizum a:</b></p>
+    <p>Teléfono: <b>${esc(p.bizum_phone || 'te lo enviamos por WhatsApp')}</b> ${p.bizum_phone ? copyBtn(p.bizum_phone, 'Número copiado') : ''}</p>
+    <p>Concepto: <b>${esc(ref)}</b> ${copyBtn(ref, 'Concepto copiado')}</p>
+    <p class="muted" style="margin-top:10px">Cuando recibamos el Bizum, preparamos tu pedido.</p>`;
+  else if (p.method === 'transferencia') box = `<p><b>Transfiere ${money(o.total)} a:</b></p>
+    <p>IBAN: <b>${esc(p.iban || 'te lo enviamos por WhatsApp')}</b> ${p.iban ? copyBtn(p.iban.replace(/\s/g, ''), 'IBAN copiado') : ''}</p>
+    ${p.holder ? `<p>Titular: ${esc(p.holder)}</p>` : ''}
+    <p>Concepto: <b>${esc(ref)}</b> ${copyBtn(ref, 'Concepto copiado')}</p>
+    <p class="muted" style="margin-top:10px">Envíanos el justificante por WhatsApp para preparar tu pedido antes.</p>`;
+  else box = `<p>Pagas ${money(o.total)} en efectivo al recoger. Te escribimos para coordinar.</p>`;
   app.innerHTML = `<div class="done">
-    <p class="muted">Compra #${o.number}</p>
-    <h1>¡Gracias, ${esc(o.name.split(' ')[0])}!</h1>
-    <p style="margin-top:16px">Recibimos tu pedido. Reservamos tus productos.</p>
+    <p class="muted">Pedido #${o.number}</p>
+    <h1>¡Gracias, ${esc(String(o.name).split(' ')[0])}!</h1>
+    <p style="margin-top:16px">Hemos recibido tu pedido y reservado tus productos.</p>
     <div class="box">${box}</div>
-    <a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(o.whatsapp)}?text=${encodeURIComponent(msg)}">Avisar por WhatsApp</a>
+    <a class="btn ${p.method === 'paypal' && !paid ? 'ghost' : ''}" target="_blank" rel="noopener" href="https://wa.me/${esc(o.whatsapp)}?text=${encodeURIComponent(msg)}">Escribir por WhatsApp</a>
     <p style="margin-top:20px"><a href="#/tienda" style="text-decoration:underline">Seguir comprando</a></p></div>`;
+  app.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast(b.dataset.label); } catch { toast(b.dataset.copy); }
+  });
+  if (p.method === 'paypal' && !paid) mountPayPal(o);
+}
+
+function markPaid(o) {
+  o.paid = true;
+  try { sessionStorage.setItem('jl_last_order', JSON.stringify(o)); } catch {}
+  window.__lastOrder = o;
+  thanks();
+}
+
+function mountPayPal(o) {
+  const box = $('#ppBox'), err = m => { $('#ppErr').innerHTML = `<div class="error">${esc(m)}</div>`; };
+  const body = extra => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: o.number, access: o.access, ...extra }) });
+  if (o.payment.demo) {
+    box.innerHTML = `<button class="btn block" id="ppDemo" style="background:#FFC439;color:#111">Pagar con PayPal (simulado en la demo)</button>`;
+    $('#ppDemo').onclick = async () => { await api('/api/demo/paypal-paid', body()); markPaid(o); };
+    return;
+  }
+  if (!o.payment.paypal_client_id) { box.innerHTML = '<p class="muted">PayPal todavía no está configurado. Escríbenos por WhatsApp y te enviamos el enlace de pago.</p>'; return; }
+  const render = () => window.paypal.Buttons({
+    style: { layout: 'vertical', color: 'gold', shape: 'rect', label: 'pay' },
+    createOrder: async () => (await api('/api/paypal/create', body())).id,
+    onApprove: async data => {
+      try { await api('/api/paypal/capture', body({ paypal_order_id: data.orderID })); markPaid(o); }
+      catch (ex) { err(ex.message); }
+    },
+    onError: () => err('No se pudo completar el pago con PayPal. Prueba otra vez o escríbenos.'),
+  }).render('#ppBox');
+  if (window.paypal) return render();
+  const sc = document.createElement('script');
+  sc.src = `https://www.paypal.com/sdk/js?client-id=${encodeURIComponent(o.payment.paypal_client_id)}&currency=${encodeURIComponent(o.currency)}&intent=capture&locale=es_ES`;
+  sc.onload = render;
+  sc.onerror = () => err('No se pudo cargar PayPal. Revisa tu conexión.');
+  document.head.appendChild(sc);
 }
 
 function help() {
-  const s = STORE.settings;
+  const s = STORE.settings, pays = STORE.payments || [];
   app.innerHTML = `<div class="page"><h1>Envíos y pagos</h1>
-    <h3>Envíos</h3><p>Enviamos a todo el país por correo. Costo fijo de ${money(s.shipping_cost)}${Number(s.free_shipping_from) ? ` y gratis en compras desde ${money(s.free_shipping_from)}` : ''}. Despachamos dentro de las 48 hs hábiles de acreditado el pago.</p>
-    <h3>Retiro</h3><p>${esc(s.pickup_address)}.</p>
-    <h3>Pagos</h3><p>Transferencia bancaria${Number(s.transfer_discount) ? ` con ${s.transfer_discount}% de descuento` : ''}, Mercado Pago (tarjetas y dinero en cuenta) o efectivo al retirar.</p>
-    <h3>Cambios</h3><p>Tenés 15 días desde que recibís tu pedido para cambiarlo. La prenda tiene que estar sin uso. Escribinos por WhatsApp.</p>
-    <p style="margin-top:28px"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}">Escribinos</a></p></div>`;
+    <h3>Envíos</h3><p>Enviamos a toda España (${esc(s.shipping_days)}). Coste de envío: ${money(s.shipping_cost)}${Number(s.free_shipping_from) ? `, gratis en pedidos desde ${money(s.free_shipping_from)}` : ''}. Preparamos tu pedido cuando se confirma el pago.</p>
+    <h3>Recogida</h3><p>${esc(s.pickup_address)}.</p>
+    <h3>Pagos</h3><p>${pays.map(m => PAY_LABEL[m]).join(', ') || 'Escríbenos para coordinar el pago'}.${Number(s.transfer_discount) ? ` Pagando por transferencia tienes un ${s.transfer_discount}% de descuento.` : ''}</p>
+    <h3>Cambios y devoluciones</h3><p>Tienes 14 días naturales desde que recibes tu pedido para devolverlo, sin dar explicaciones. Consulta las <a href="#/devoluciones" style="text-decoration:underline">condiciones de devolución</a>.</p>
+    <p style="margin-top:28px"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}">Escríbenos</a></p></div>`;
 }
 function about() {
   const s = STORE.settings;
   const img = PRODUCTS.flatMap(p => p.images)[0];
   app.innerHTML = `<div class="page"><h1>Nosotras</h1><p style="font-size:17px">${esc(s.about)}</p>
     ${img ? `<img src="${esc(img)}" alt="" style="margin-top:30px;width:100%">` : ''}</div>`;
+}
+
+// ---------- Páginas legales (obligatorias para vender online en España) ----------
+function legalData() {
+  const L = STORE.legal || {}, s = STORE.settings;
+  const blank = t => `<span class="blank">${t} (pendiente de completar)</span>`;
+  return { holder: L.holder ? esc(L.holder) : blank('Nombre del titular'), nif: L.nif ? esc(L.nif) : blank('NIF'), address: L.address ? esc(L.address) : blank('Domicilio'), email: esc(s.email), store: esc(s.store_name) };
+}
+function legalNotice() {
+  const d = legalData();
+  app.innerHTML = `<div class="page legal"><h1>Aviso legal</h1>
+    <p>En cumplimiento de la Ley 34/2002 de Servicios de la Sociedad de la Información y de Comercio Electrónico (LSSI-CE), se informa de los datos del titular de esta tienda:</p>
+    <p>Titular: ${d.holder}<br>NIF: ${d.nif}<br>Domicilio: ${d.address}<br>Email: ${d.email}</p>
+    <h3>Objeto</h3><p>Esta web permite conocer y comprar las prendas de macramé de ${d.store}. El uso de la web implica la aceptación de este aviso legal.</p>
+    <h3>Propiedad intelectual</h3><p>Los textos, fotografías, diseños y la marca de esta web pertenecen a su titular. No se pueden reproducir sin autorización.</p>
+    <h3>Ley aplicable</h3><p>Este aviso se rige por la legislación española. Para cualquier conflicto, las partes se someten a los juzgados del domicilio del consumidor.</p></div>`;
+}
+function privacy() {
+  const d = legalData();
+  app.innerHTML = `<div class="page legal"><h1>Privacidad</h1>
+    <h3>Responsable</h3><p>${d.holder} · NIF ${d.nif} · ${d.address} · ${d.email}</p>
+    <h3>Qué datos tratamos y para qué</h3><p>Los datos que nos das al comprar (nombre, email, teléfono, dirección y, si lo indicas, DNI/NIE) se usan solo para gestionar tu pedido, el envío, el cobro y la atención posventa.</p>
+    <h3>Base legal</h3><p>La ejecución del contrato de compraventa y el cumplimiento de obligaciones legales (por ejemplo, fiscales).</p>
+    <h3>Con quién los compartimos</h3><p>Con la empresa de transporte para el envío y, si pagas con PayPal, con PayPal para procesar el pago. No vendemos tus datos ni los usamos para publicidad.</p>
+    <h3>Cuánto tiempo</h3><p>Durante el tiempo necesario para gestionar el pedido y los plazos que exige la ley.</p>
+    <h3>Tus derechos</h3><p>Puedes pedir acceso, rectificación, supresión, oposición, limitación y portabilidad escribiendo a ${d.email}. También puedes reclamar ante la Agencia Española de Protección de Datos (aepd.es).</p>
+    <h3>Cookies</h3><p>Esta web solo guarda en tu navegador la bolsa de compra y tus datos del último pedido para que no tengas que escribirlos otra vez. No usamos cookies de publicidad ni de análisis.</p></div>`;
+}
+function returnsPolicy() {
+  const d = legalData(), s = STORE.settings;
+  app.innerHTML = `<div class="page legal"><h1>Condiciones y devoluciones</h1>
+    <h3>Precios</h3><p>Todos los precios incluyen IVA. Los gastos de envío se indican antes de confirmar el pedido.</p>
+    <h3>Envíos</h3><p>Enviamos a toda España en ${esc(s.shipping_days)} desde la confirmación del pago. También puedes recoger tu pedido en persona.</p>
+    <h3>Derecho de desistimiento</h3><p>Tienes 14 días naturales desde que recibes el pedido para devolverlo sin dar explicaciones. Escríbenos a ${d.email} o por WhatsApp indicando tu número de pedido. La prenda debe estar sin usar y en buen estado. Los gastos de devolución corren por tu cuenta, salvo que la prenda llegue defectuosa.</p>
+    <h3>Reembolso</h3><p>Te devolvemos el importe, incluido el envío original estándar, en un máximo de 14 días desde que nos comunicas la devolución, por el mismo medio de pago que usaste. Podemos esperar a recibir la prenda antes de reembolsar.</p>
+    <h3>Prendas hechas a mano</h3><p>Cada pieza se teje a mano, así que puede haber pequeñas diferencias con las fotos. No se consideran defectos. Las prendas hechas por encargo, a tu medida, no tienen derecho de desistimiento.</p>
+    <h3>Garantía</h3><p>Si tu prenda llega con un defecto, escríbenos y lo solucionamos con un cambio o un reembolso.</p></div>`;
 }
 function notFound() { app.innerHTML = `<div class="done"><h1>No encontrado</h1><p style="margin:20px 0">Esta página no existe.</p><a class="btn" href="#/">Volver al inicio</a></div>`; }
 
@@ -619,6 +716,9 @@ function route() {
   if (parts[0] === 'gracias') return thanks();
   if (parts[0] === 'ayuda') return help();
   if (parts[0] === 'nosotras') return about();
+  if (parts[0] === 'aviso-legal') return legalNotice();
+  if (parts[0] === 'privacidad') return privacy();
+  if (parts[0] === 'devoluciones') return returnsPolicy();
   notFound();
 }
 window.addEventListener('hashchange', route);
@@ -626,8 +726,9 @@ window.addEventListener('hashchange', route);
 (async function init() {
   try {
     [STORE, PRODUCTS] = await Promise.all([api('/api/store'), api('/api/products')]);
-  } catch { app.innerHTML = '<div class="empty">No pudimos cargar la tienda. Probá de nuevo en un rato.</div>'; return; }
+  } catch { app.innerHTML = '<div class="empty">No pudimos cargar la tienda. Prueba de nuevo en un rato.</div>'; return; }
   const s = STORE.settings;
+  try { MONEY = new Intl.NumberFormat(s.locale || 'es-ES', { style: 'currency', currency: s.currency || 'EUR' }); } catch {}
   $('#announce').textContent = s.announcement || '';
   const navCats = STORE.categories.filter(c => PRODUCTS.some(p => p.category_slug === c.slug));
   const links = [['#/tienda', 'Tienda'], ...navCats.slice(0, 4).map(c => ['#/tienda/' + c.slug, c.name])];

@@ -1,53 +1,63 @@
-# Juana Love Macramé — Tienda online + Panel
+# Juana Love Macramé — tienda online + panel
 
-Tienda online propia con un panel de administración del estilo de Tiendanube.
+Tienda para España (precios en euros) con panel de administración tipo Tiendanube.
 
-- **Tienda (clientas):** `https://tu-dominio/`
-- **Panel (administración):** `https://tu-dominio/admin`
+- **Tienda:** `/` · **Panel:** `/admin`
+- **Pagos:** PayPal (se confirma solo), Bizum, transferencia (IBAN) y efectivo al recoger.
+- **Entrega:** envío dentro de España o recogida en persona.
+- **Hosting gratis en Netlify:** la página, el panel, los datos y las fotos quedan en Netlify (Functions + Blobs). No hace falta otra base de datos.
 
-## Qué incluye
+## Publicar en Netlify (gratis)
 
-**Tienda**
-- Inicio con banner, nuevos ingresos, categorías destacadas y footer con la marca
-- Catálogo con filtros por categoría, búsqueda, orden por precio y sección Sale automática
-- Ficha de producto: galería, talles con stock, precio tachado, precio con descuento por transferencia, botón de WhatsApp
-- Carrito lateral (bolsa) con aviso de cuánto falta para el envío gratis
-- Checkout: datos, envío a domicilio o retiro, pago por transferencia / Mercado Pago / efectivo
-- Pantalla de gracias con alias/CBU para copiar y botón para mandar el comprobante por WhatsApp
+1. Crear una cuenta en <https://app.netlify.com> entrando con GitHub.
+2. **Add new site → Import an existing project → GitHub** y elegir el repo `paginace`.
+   Netlify lee `netlify.toml` solo: no hay que tocar nada de la configuración de compilación.
+3. Antes de publicar, en **Site configuration → Environment variables**, cargar:
 
-**Panel**
-- Inicio: ventas del día y del mes, pagos por confirmar, pedidos por enviar, gráfico de 7 días, stock bajo
-- Productos: lista con buscador y filtros, visible/oculto con un clic, carga con fotos (arrastrar para ordenar), precio, precio anterior, talles con stock, categoría, destacado
-- Inventario: editar el stock de todo en una sola pantalla
-- Categorías: crear, renombrar, borrar
-- Ventas: pestañas (abiertas, pago pendiente, por enviar, archivadas, canceladas), detalle con botones "Marcar pago recibido", "Empaquetado", "Enviado", "Entregado", mensajes de WhatsApp ya armados para la clienta, notas internas, exportar a Excel (CSV)
-- Al cancelar una venta el stock vuelve solo
-- Clientes: se generan con cada compra (cantidad de compras y total gastado)
-- Configuración: alias/CBU, % de descuento por transferencia, link de Mercado Pago, costo de envío, envío gratis desde, textos de la tienda, WhatsApp, Instagram
+   | Variable | Valor |
+   |---|---|
+   | `ADMIN_PASSWORD` | La contraseña del panel. **Obligatoria**: sin ella el panel no abre. Usar una larga. |
+   | `PAYPAL_CLIENT_ID` | Client ID de PayPal (ver abajo). Opcional. |
+   | `PAYPAL_SECRET` | Secret de PayPal. Opcional. |
+   | `PAYPAL_ENV` | `sandbox` para pruebas, `live` para cobrar de verdad. |
 
-## Probarlo en la compu
+4. **Deploy.** El link queda tipo `https://juanalove.netlify.app` (el nombre se cambia en *Site configuration → Change site name*).
+5. Entrar a `/admin` con la contraseña y completar **Configuración**:
+   - Datos de pago: teléfono de Bizum, IBAN y titular.
+   - Envíos: costo, monto para envío gratis, dirección de recogida.
+   - **Datos legales** (nombre, NIF/NIE, dirección). Los exige la ley española (LSSI) y salen en Aviso legal y Privacidad.
+   - WhatsApp, email e Instagram.
+6. Reemplazar los productos y las fotos de ejemplo por los reales.
 
-Necesita Node.js 22.5 o superior.
+Las variables de entorno se cambian después en Netlify, y para que se apliquen hay que volver a publicar: **Deploys → Trigger deploy**.
 
-```bash
-npm install
-npm start
-```
+### PayPal
 
-Abrir http://localhost:3000 (tienda) y http://localhost:3000/admin (panel).
-Contraseña de prueba del panel: `juana2026`. **Cambiarla antes de publicar** (ver abajo).
+1. Entrar a <https://developer.paypal.com> con la cuenta PayPal **Business** de la tienda.
+2. **Apps & Credentials** → crear una app.
+3. Copiar *Client ID* y *Secret* a las variables de Netlify (nunca pegarlos en un chat ni en el código).
+4. Probar primero con `PAYPAL_ENV=sandbox` y las credenciales de la pestaña *Sandbox*. Cuando funcione, cambiar a las de *Live* y `PAYPAL_ENV=live`.
 
-## Publicarlo en internet (Render, Railway o similar)
+Sin credenciales, PayPal no aparece en el checkout y los demás medios siguen funcionando.
 
-1. Crear el servicio web desde este repositorio.
-2. Comando de build: `npm install`. Comando de inicio: `npm start`.
-3. Variables de entorno:
-   - `ADMIN_PASSWORD` = una contraseña segura para el panel
-   - `DATA_DIR` = la carpeta de un **disco persistente** (ej. `/var/data`). Ahí quedan la base de datos y las fotos. Sin disco persistente, se borran en cada reinicio.
-4. Conectar el dominio (ej. juanalove.com.ar).
+## Cómo funciona
 
-## Antes de abrir la tienda
+- `lib/core.js`: toda la lógica (productos, pedidos, stock, panel, PayPal). La usan las tres versiones.
+- `netlify/functions/api.mjs`: versión Netlify (guarda en Netlify Blobs).
+- `server.js`: versión para probar en la compu (`npm install && npm start` → <http://localhost:3000>, contraseña `juana2026` o la de `ADMIN_PASSWORD`). Guarda en `data/`.
+- `demo/`: versión de muestra que corre todo en el navegador (`bash demo/build.sh` → `demo/site/`).
+- `public/`: tienda (`index.html`, `store.js`, `store.css`) y panel (`admin/`).
 
-1. Entrar al panel → Configuración y cargar el alias, CBU, titular, WhatsApp e Instagram reales.
-2. Borrar o editar los 3 productos de ejemplo y cargar los propios con fotos propias.
-3. Revisar el costo de envío y el monto de envío gratis.
+Si dos compras llegan al mismo tiempo, cada guardado verifica la versión de los datos y se reintenta si chocan. Así no se vende dos veces la misma unidad.
+
+## Límites del plan gratis
+
+- Netlify Free tiene topes mensuales de uso. Una tienda chica no debería llegar, pero si se pasa, Netlify pausa el sitio hasta el mes siguiente.
+- Las fotos se achican en el navegador antes de subirse (máx. 1600 px), para ocupar poco.
+- Los datos viven en Netlify Blobs: para tener una copia, se pueden exportar las ventas desde el panel (Ventas → Exportar CSV).
+
+## Pendiente fuera de la página
+
+- Alta como autónoma en España (o la figura que corresponda) y cómo facturar: consultarlo con un gestor.
+- Revisar los textos legales con alguien de confianza antes de vender.
+- Usar fotos propias de las prendas.

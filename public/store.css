@@ -243,3 +243,10 @@ input, select, textarea { font: inherit; color: inherit; }
   .panel-cta { left: 16px; bottom: 18px; }
 }
 
+
+/* Checkout: aceptación de condiciones y páginas legales */
+.terms { display: flex; gap: 10px; align-items: flex-start; margin-top: 16px; font-size: 13px; color: #4a3a30; cursor: pointer; }
+.terms input { margin-top: 3px; accent-color: var(--tinta); width: 16px; height: 16px; flex: 0 0 auto; }
+.terms a, .legal-links a { text-decoration: underline; text-underline-offset: 2px; }
+.legal p { margin-bottom: 8px; }
+.blank { background: #f3dcd2; color: #7a2e17; padding: 0 4px; }

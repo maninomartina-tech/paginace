@@ -2,8 +2,14 @@
 const $ = s => document.querySelector(s);
 const view = $('#view');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const money = n => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
-const fdate = s => { const d = new Date(s.replace(' ', 'T') + 'Z'); return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short' }) + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); };
+let MONEY = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
+const money = n => { const v = Math.round((Number(n) || 0) * 100) / 100; return MONEY.format(v).replace(/[.,]00(?=\D*$)/, ''); };
+let CUR_SYMBOL = '€';
+function setCurrency(cur, loc) {
+  try { MONEY = new Intl.NumberFormat(loc || 'es-ES', { style: 'currency', currency: cur || 'EUR' }); CUR_SYMBOL = (MONEY.formatToParts(0).find(p => p.type === 'currency') || {}).value || cur; } catch {}
+}
+let TZ = 'Europe/Madrid';
+const fdate = s => { if (!s) return ''; const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(s) ? s : s.replace(' ', 'T') + 'Z'); if (isNaN(d)) return ''; return d.toLocaleDateString('es-ES', { day: '2-digit', month: 'short', timeZone: TZ }) + ' ' + d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit', timeZone: TZ }); };
 let CATS = [];
 
 async function api(url, opts = {}) {
@@ -25,8 +31,8 @@ function confirmBox(title, text, okLabel = 'Confirmar', danger = false) {
 }
 
 const PAY = { pendiente: ['Pago pendiente', 'warn'], pagado: ['Pagado', 'ok'], reembolsado: ['Reembolsado', 'neutral'] };
-const SHIP = { sin_empaquetar: ['Por empaquetar', 'neutral'], empaquetado: ['Empaquetado', 'info'], enviado: ['Enviado', 'info'], entregado: ['Entregado', 'ok'] };
-const PM = { transferencia: 'Transferencia', mercadopago: 'Mercado Pago', efectivo: 'Efectivo' };
+const SHIP = { sin_preparar: ['Por preparar', 'neutral'], preparado: ['Preparado', 'info'], enviado: ['Enviado', 'info'], entregado: ['Entregado', 'ok'] };
+const PM = { paypal: 'PayPal', bizum: 'Bizum', transferencia: 'Transferencia', efectivo: 'Efectivo' };
 const tag = ([l, c]) => `<span class="tag ${c}">${esc(l)}</span>`;
 
 // ---------- Login ----------
@@ -53,8 +59,8 @@ async function refreshBadge() {
 async function dashboard() {
   setNav('inicio', 'Inicio');
   const d = await api('/api/admin/dashboard');
-  const days = [...Array(7)].map((_, i) => { const x = new Date(Date.now() - 3 * 3600e3); x.setUTCDate(x.getUTCDate() - 6 + i); return x.toISOString().slice(0, 10); });
-  const vals = days.map(day => (d.last7.find(r => r.d === day) || { v: 0 }).v);
+  const days = d.last7.map(r => r.d);
+  const vals = d.last7.map(r => r.v);
   const max = Math.max(...vals, 1);
   view.innerHTML = `
     <div class="ph"><h1>¡Hola! 👋</h1><div class="actions"><a class="btn primary" href="#/productos/nuevo">+ Agregar producto</a></div></div>
@@ -67,7 +73,7 @@ async function dashboard() {
     <div class="two">
       <div>
         <div class="card"><h2>Facturación últimos 7 días <small>solo ventas pagadas</small></h2>
-          <div class="chart">${vals.map((v, i) => `<div class="col"><span class="val">${v ? money(v) : ''}</span><div class="bar" style="height:${(v / max) * 100}%"></div><span class="d">${new Date(days[i] + 'T12:00').toLocaleDateString('es-AR', { weekday: 'short' })}</span></div>`).join('')}</div>
+          <div class="chart">${vals.map((v, i) => `<div class="col"><span class="val">${v ? money(v) : ''}</span><div class="bar" style="height:${(v / max) * 100}%"></div><span class="d">${new Date(days[i] + 'T12:00').toLocaleDateString('es-ES', { weekday: 'short' })}</span></div>`).join('')}</div>
         </div>
         <div class="card" style="padding:0"><h2 style="padding:18px 20px 0">Últimas ventas <a href="#/ventas" class="btn sm">Ver todas</a></h2>
           ${d.recent.length ? `<table><tbody>${d.recent.map(o => `<tr class="click" onclick="location.hash='#/ventas/${o.id}'"><td><b>#${o.number}</b></td><td>${esc(o.customer_name)}</td><td class="num">${money(o.total)}</td><td class="hide-m">${o.status === 'cancelada' ? tag(['Cancelada', 'bad']) : tag(PAY[o.payment_status])}</td></tr>`).join('')}</tbody></table>`
@@ -174,8 +180,8 @@ async function productForm(id) {
         </div>
         <div class="card"><h2>Precios</h2>
           <div class="f-row">
-            <div class="f"><label>Precio *</label><div class="prefix"><span>$</span><input name="price" type="number" min="0" step="1" value="${esc(st.price)}" placeholder="0"></div></div>
-            <div class="f"><label>Precio anterior (tachado)</label><div class="prefix"><span>$</span><input name="compare_price" type="number" min="0" step="1" value="${esc(st.compare_price ?? '')}" placeholder="Opcional"></div><div class="hint">Si lo completás, el producto aparece en "Sale".</div></div>
+            <div class="f"><label>Precio *</label><div class="prefix"><span>${CUR_SYMBOL}</span><input name="price" type="number" min="0" step="0.01" value="${esc(st.price)}" placeholder="0"></div></div>
+            <div class="f"><label>Precio anterior (tachado)</label><div class="prefix"><span>${CUR_SYMBOL}</span><input name="compare_price" type="number" min="0" step="0.01" value="${esc(st.compare_price ?? '')}" placeholder="Opcional"></div><div class="hint">Si lo completás, el producto aparece en "Sale".</div></div>
           </div>
         </div>
         <div class="card"><h2>Talles y stock</h2>
@@ -218,11 +224,13 @@ async function productForm(id) {
     drop.ondrop = e => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); };
   };
   async function uploadFiles(files) {
-    const fd = new FormData();
-    $('#drop').innerHTML = '<b>…</b>Subiendo';
-    for (const f of [...files].slice(0, 10)) fd.append('images', await resizeImage(f));
-    try { const r = await api('/api/admin/upload', { method: 'POST', body: fd }); st.images.push(...r.urls); if (!r.urls.length) toast('Formato de imagen no soportado'); }
-    catch (ex) { toast('No se pudieron subir: ' + ex.message); }
+    const list = [...files].slice(0, 10);
+    for (const [i, f] of list.entries()) {
+      $('#drop').innerHTML = `<b>…</b>Subiendo ${i + 1} de ${list.length}`;
+      const fd = new FormData(); fd.append('images', await resizeImage(f));
+      try { const r = await api('/api/admin/upload', { method: 'POST', body: fd }); st.images.push(...r.urls); }
+      catch (ex) { toast(`No se pudo subir ${f.name}: ${ex.message}`); }
+    }
     drawPhotos();
   }
   $('#file').onchange = e => { if (e.target.files.length) uploadFiles(e.target.files); e.target.value = ''; };
@@ -322,7 +330,7 @@ async function orders() {
   const FILTERS = {
     abiertas: ['Abiertas', o => o.status === 'abierta'],
     pendiente: ['Pago pendiente', o => o.status === 'abierta' && o.payment_status === 'pendiente'],
-    enviar: ['Por enviar', o => o.status === 'abierta' && o.payment_status === 'pagado' && ['sin_empaquetar', 'empaquetado'].includes(o.shipping_status)],
+    enviar: ['Por enviar', o => o.status === 'abierta' && o.payment_status === 'pagado' && ['sin_preparar', 'preparado'].includes(o.shipping_status)],
     archivadas: ['Archivadas', o => o.status === 'archivada'],
     canceladas: ['Canceladas', o => o.status === 'cancelada'],
     todas: ['Todas', () => true],
@@ -342,7 +350,7 @@ async function orders() {
         <td><b>#${o.number}</b></td><td class="num muted">${fdate(o.created_at)}</td><td>${esc(o.customer_name)}</td><td class="num">${money(o.total)}</td>
         <td class="hide-m">${o.items.reduce((a, i) => a + i.qty, 0)} u.</td>
         <td>${o.status === 'cancelada' ? tag(['Cancelada', 'bad']) : tag(PAY[o.payment_status])}</td>
-        <td class="hide-m">${o.shipping_method === 'retiro' ? tag(o.shipping_status === 'entregado' ? ['Retirado', 'ok'] : ['Retiro', 'neutral']) : tag(SHIP[o.shipping_status])}</td></tr>`).join('')}</tbody></table>`
+        <td class="hide-m">${o.shipping_method === 'recogida' ? tag(o.shipping_status === 'entregado' ? ['Recogido', 'ok'] : ['Recogida', 'neutral']) : tag(SHIP[o.shipping_status] || ['—', 'neutral'])}</td></tr>`).join('')}</tbody></table>`
       : `<div class="empty"><b>${list.length ? 'No hay ventas en esta vista' : 'Todavía no hay ventas'}</b>${list.length ? '' : 'Compartí tu tienda para recibir las primeras 🙌'}</div>`;
   };
   view.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { filter = b.dataset.f; draw(); });
@@ -361,7 +369,8 @@ async function orderDetail(id) {
   const o = await api('/api/admin/orders/' + id);
   setNav('ventas', `<a href="#/ventas">Ventas</a> / #${o.number}`);
   const phone = String(o.customer_phone || '').replace(/\D/g, '');
-  const waNum = phone.startsWith('54') ? phone : '549' + phone.replace(/^0/, '').replace(/^(\d{2,4})15/, '$1');
+  // España: 9 cifras empezando por 6/7/9 → +34. Si ya trae prefijo internacional (00 o +), se respeta.
+  const waNum = /^00/.test(phone) ? phone.slice(2) : (phone.length === 9 && /^[679]/.test(phone) ? '34' + phone : phone);
   const wa = msg => `https://wa.me/${waNum}?text=${encodeURIComponent(msg)}`;
   const first = (o.customer_name || '').split(' ')[0];
   const cancelled = o.status === 'cancelada';
@@ -375,24 +384,26 @@ async function orderDetail(id) {
           ${o.items.map(i => `<div class="it"><img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt=""><div>${esc(i.name)}${i.variant ? `<div class="muted" style="font-size:13px">Talle: ${esc(i.variant)}</div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${money(i.price)}</div></div><span class="num">${money(i.qty * i.price)}</span></div>`).join('')}
           <div style="margin-top:12px">
             <div class="kv"><span class="muted">Subtotal</span><span class="num">${money(o.subtotal)}</span></div>
-            ${o.subtotal + o.shipping_cost - o.total > 0 ? `<div class="kv"><span class="muted">Descuento transferencia</span><span class="num">−${money(o.subtotal + o.shipping_cost - o.total)}</span></div>` : ''}
+            ${o.discount ? `<div class="kv"><span class="muted">Descuento transferencia</span><span class="num">−${money(o.discount)}</span></div>` : ''}
             <div class="kv"><span class="muted">Envío</span><span class="num">${o.shipping_cost ? money(o.shipping_cost) : 'Gratis'}</span></div>
             <div class="kv total"><span>Total</span><span class="num">${money(o.total)}</span></div>
           </div>
         </div>
         <div class="card"><h2>Pago ${tag(PAY[o.payment_status])}</h2>
           <p>Medio: <b>${PM[o.payment_method] || esc(o.payment_method)}</b></p>
+          ${o.paypal_capture_id ? `<p class="muted" style="font-size:13px">ID de pago PayPal: ${esc(o.paypal_capture_id)}</p>` : ''}
+          ${o.payment_method === 'paypal' && o.payment_status !== 'pagado' ? '<p class="muted" style="font-size:13px">La clienta todavía no completó el pago en PayPal. Si no lo hace, podés cancelar la venta para liberar el stock.</p>' : ''}
           ${!cancelled ? `<div class="steps">
             ${o.payment_status !== 'pagado' ? `<button class="btn primary" data-set='{"payment_status":"pagado"}'>✓ Marcar pago como recibido</button>` : `<button class="btn" data-set='{"payment_status":"pendiente"}'>Volver a pendiente</button>`}
             ${o.payment_status === 'pagado' ? `<button class="btn" data-set='{"payment_status":"reembolsado"}'>Marcar reembolsado</button>` : ''}
           </div>` : ''}
         </div>
-        <div class="card"><h2>${o.shipping_method === 'retiro' ? 'Retiro' : 'Envío'} ${tag(SHIP[o.shipping_status])}</h2>
+        <div class="card"><h2>${o.shipping_method === 'recogida' ? 'Recogida en persona' : 'Envío'} ${tag(SHIP[o.shipping_status] || ['—', 'neutral'])}</h2>
           ${o.shipping_method === 'envio' ? `<p class="info-line">${esc(o.address)}<br>${esc(o.city)}, ${esc(o.province)} (${esc(o.zip)})</p>` : '<p class="info-line">Retira personalmente</p>'}
           ${!cancelled ? `<div class="steps">
-            ${o.shipping_status === 'sin_empaquetar' ? `<button class="btn" data-set='{"shipping_status":"empaquetado"}'>Marcar como empaquetado</button>` : ''}
-            ${o.shipping_method === 'envio' && ['sin_empaquetar', 'empaquetado'].includes(o.shipping_status) ? `<button class="btn primary" data-set='{"shipping_status":"enviado"}'>Marcar como enviado</button>` : ''}
-            ${o.shipping_status !== 'entregado' ? `<button class="btn" data-set='{"shipping_status":"entregado"}'>Marcar como ${o.shipping_method === 'retiro' ? 'retirado' : 'entregado'}</button>` : `<button class="btn" data-set='{"shipping_status":"sin_empaquetar"}'>Reiniciar estado</button>`}
+            ${o.shipping_status === 'sin_preparar' ? `<button class="btn" data-set='{"shipping_status":"preparado"}'>Marcar como preparado</button>` : ''}
+            ${o.shipping_method === 'envio' && ['sin_preparar', 'preparado'].includes(o.shipping_status) ? `<button class="btn primary" data-set='{"shipping_status":"enviado"}'>Marcar como enviado</button>` : ''}
+            ${o.shipping_status !== 'entregado' ? `<button class="btn" data-set='{"shipping_status":"entregado"}'>Marcar como ${o.shipping_method === 'recogida' ? 'recogido' : 'entregado'}</button>` : `<button class="btn" data-set='{"shipping_status":"sin_preparar"}'>Reiniciar estado</button>`}
           </div>` : ''}
         </div>
       </div>
@@ -442,18 +453,29 @@ async function customers() {
 async function settings() {
   setNav('configuracion', 'Configuración');
   const s = await api('/api/admin/settings');
-  const F = (k, label, hint = '', type = 'text') => `<div class="f"><label>${label}</label>${type === 'textarea' ? `<textarea name="${k}" style="min-height:90px">${esc(s[k])}</textarea>` : `<input name="${k}" type="${type}" value="${esc(s[k])}">`}${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+  const SW = (k, label, hint) => `<div class="check" style="border-top:1px solid var(--line);padding-top:12px;margin-top:4px"><div><b>${label}</b><div class="muted" style="font-size:13px">${hint}</div></div><label class="switch"><input type="checkbox" data-sw="${k}" ${s[k] === '1' ? 'checked' : ''}><span></span></label></div>`;
+  const F = (k, label, hint = '', type = 'text') => `<div class="f"><label>${label}</label>${type === 'textarea' ? `<textarea name="${k}" style="min-height:90px">${esc(s[k])}</textarea>` : `<input name="${k}" type="${type}" ${type === 'number' ? 'step="any" min="0"' : ''} value="${esc(s[k])}">`}${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
   view.innerHTML = `<div class="ph"><h1>Configuración</h1></div>
     <form id="sf" class="form">
       <div>
         <div class="card"><h2>Medios de pago</h2>
-          <div class="f-row">${F('transfer_alias', 'Alias')}${F('transfer_cbu', 'CBU / CVU')}</div>
-          <div class="f-row">${F('transfer_holder', 'Titular de la cuenta')}${F('transfer_discount', 'Descuento por transferencia (%)', 'Poné 0 para no aplicar descuento', 'number')}</div>
-          ${F('mp_link', 'Link de pago de Mercado Pago (opcional)', 'Si lo completás, aparece un botón "Pagar con Mercado Pago" al finalizar la compra. Si no, le mandás el link por WhatsApp.')}
+          ${SW('pay_paypal', 'PayPal', s.paypal_configured ? `Conectado (${s.paypal_env === 'live' ? 'cobros reales' : 'modo prueba'}). Los pagos se marcan como pagados solos.` : (s.demo ? 'En la demo el pago se simula.' : 'Falta conectar la cuenta de PayPal en Netlify (ver guía). Mientras tanto no aparece en la tienda.'))}
+          ${SW('pay_bizum', 'Bizum', 'La clienta ve tu número y te envía el Bizum. Lo marcás como pagado a mano.')}
+          <div class="f" style="margin-left:0">${F('bizum_phone', 'Teléfono de Bizum', 'Ej: 600 123 456')}</div>
+          ${SW('pay_transfer', 'Transferencia bancaria', 'La clienta ve el IBAN. Lo marcás como pagado a mano.')}
+          <div class="f-row">${F('transfer_iban', 'IBAN', 'Ej: ES00 0000 0000 0000 0000 0000')}${F('transfer_holder', 'Titular de la cuenta')}</div>
+          ${F('transfer_discount', 'Descuento por transferencia (%)', 'Poné 0 para no aplicar descuento', 'number')}
+          ${SW('pay_cash', 'Efectivo', 'Solo aparece si eligen recogida en persona.')}
         </div>
-        <div class="card"><h2>Envíos</h2>
-          <div class="f-row">${F('shipping_cost', 'Costo de envío a domicilio ($)', '', 'number')}${F('free_shipping_from', 'Envío gratis desde ($)', 'Poné 0 para desactivar', 'number')}</div>
-          ${F('pickup_address', 'Info de retiro', 'Ej: Retiro en Palermo, coordinamos por WhatsApp')}
+        <div class="card"><h2>Envíos <small>Dentro de España</small></h2>
+          <div class="f-row">${F('shipping_cost', `Coste de envío (${CUR_SYMBOL})`, '', 'number')}${F('free_shipping_from', `Envío gratis desde (${CUR_SYMBOL})`, 'Poné 0 para desactivar', 'number')}</div>
+          ${F('shipping_days', 'Plazo de entrega', 'Ej: 2 a 4 días laborables')}
+          ${F('pickup_address', 'Info de recogida en persona', 'Ej: Recogida en Madrid centro, coordinamos por WhatsApp')}
+        </div>
+        <div class="card"><h2>Datos legales <small>Obligatorios para vender online en España</small></h2>
+          ${F('legal_holder', 'Nombre y apellidos del titular (o empresa)')}
+          <div class="f-row">${F('legal_nif', 'NIF / NIE')}${F('legal_address', 'Domicilio')}</div>
+          <div class="hint">Aparecen en el Aviso legal y en la Privacidad de la tienda. Mientras estén vacíos, se ven marcados como "pendiente de completar".</div>
         </div>
         <div class="card"><h2>Animación de entrada</h2>
           <div class="f"><select name="intro_style">${[['tejido', 'Tejido: una red de macramé que se desteje al deslizar'], ['arena', 'Arena: la arena cae al deslizar'], ['ninguna', 'Sin animación']].map(([v, l]) => `<option value="${v}" ${s.intro_style === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -474,9 +496,13 @@ async function settings() {
       </div>
       <div>
         <div class="card"><h2>Contacto</h2>
-          ${F('whatsapp', 'WhatsApp', 'Con código de país, sin + ni espacios. Ej: 5491123456789')}
+          ${F('whatsapp', 'WhatsApp de la tienda', 'Con código de país, sin + ni espacios. España: 34 + número. Ej: 34600123456')}
           ${F('instagram', 'Instagram', 'Usuario, sin @')}
           ${F('email', 'Email', '', 'email')}
+        </div>
+        <div class="card"><h2>Moneda</h2>
+          <div class="f"><select name="currency">${[['EUR', 'Euro (€)'], ['USD', 'Dólar (US$)'], ['ARS', 'Peso argentino ($)']].map(([v, l]) => `<option value="${v}" ${s.currency === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <div class="hint">Cambiar la moneda no convierte los precios: hay que revisarlos a mano.</div></div>
         </div>
       </div>
       <div class="savebar" style="grid-column:1/-1"><button class="btn primary">Guardar cambios</button></div>
@@ -510,7 +536,8 @@ async function settings() {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));
     body.banners = JSON.stringify(banners.filter(b => b.image));
-    await api('/api/admin/settings', { method: 'PUT', body }); toast('Configuración guardada ✓');
+    view.querySelectorAll('[data-sw]').forEach(i => body[i.dataset.sw] = i.checked ? '1' : '0');
+    const saved = await api('/api/admin/settings', { method: 'PUT', body }); setCurrency(saved.currency, saved.locale); toast('Configuración guardada ✓');
   };
 }
 
@@ -534,5 +561,9 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 
-function start() { $('#shell').classList.remove('hidden'); refreshBadge(); route(); }
+async function start() {
+  $('#shell').classList.remove('hidden');
+  try { const me = await api('/api/admin/me'); setCurrency(me.currency, me.locale); if (me.timezone) TZ = me.timezone; } catch {}
+  refreshBadge(); route();
+}
 fetch('/api/admin/me').then(r => r.ok ? start() : showLogin()).catch(showLogin);
