@@ -83,12 +83,21 @@ const DEFAULT_SETTINGS = {
   banners: JSON.stringify([
     { image: '/img/hero-1.webp', l1: 'Juana Love', l2: 'Macramé', l3: 'Colección 2026' },
     { image: '/img/hero-2.webp', l1: 'Hecho a mano', l2: 'Vestido Marea', l3: 'Verano' },
-    { image: '/img/seed-1.webp', l1: 'Tejido nudo a nudo', l2: 'Top Cacao', l3: 'Nuevos ingresos' },
+    { image: '/img/hero-3.webp', l1: 'Tejido nudo a nudo', l2: 'Línea Noche', l3: 'Nuevos ingresos' },
   ]),
   about: 'Juana Love nace del amor por lo hecho a mano. Cada pieza se anuda una por una con hilos de algodón, en una paleta inspirada en la tierra, la arena y el mar.',
 };
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {
   db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)').run(k, v);
+}
+
+// Migración: el 3er banner pasó de la foto del Top Cacao a la de la línea negra
+{
+  const r = db.prepare("SELECT value FROM settings WHERE key = 'banners'").get();
+  if (r && r.value.includes('/img/seed-1.webp')) {
+    const b = JSON.parse(r.value).map(x => x.image === '/img/seed-1.webp' ? { image: '/img/hero-3.webp', l1: 'Tejido nudo a nudo', l2: 'Línea Noche', l3: 'Nuevos ingresos' } : x);
+    db.prepare("UPDATE settings SET value = ? WHERE key = 'banners'").run(JSON.stringify(b));
+  }
 }
 
 function getSettings() {

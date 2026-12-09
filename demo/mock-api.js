@@ -26,7 +26,7 @@
         banners: JSON.stringify([
           { image: 'img/hero-1.webp', l1: 'Juana Love', l2: 'Macramé', l3: 'Colección 2026' },
           { image: 'img/hero-2.webp', l1: 'Hecho a mano', l2: 'Vestido Marea', l3: 'Verano' },
-          { image: 'img/seed-1.webp', l1: 'Tejido nudo a nudo', l2: 'Top Cacao', l3: 'Nuevos ingresos' },
+          { image: 'img/hero-3.webp', l1: 'Tejido nudo a nudo', l2: 'Línea Noche', l3: 'Nuevos ingresos' },
         ]),
         about: 'Juana Love nace del amor por lo hecho a mano. Cada pieza se anuda una por una con hilos de algodón, en una paleta inspirada en la tierra, la arena y el mar.',
       },
@@ -34,7 +34,7 @@
     };
   }
   let mem = null;
-  const load = () => { if (mem) return mem; try { mem = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!mem) mem = seed(); else mem.settings = { ...seed().settings, ...mem.settings }; return mem; };
+  const load = () => { if (mem) return mem; try { mem = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!mem) mem = seed(); else { mem.settings = { ...seed().settings, ...mem.settings }; mem.settings.banners = String(mem.settings.banners).replace(/"img\/seed-1\.webp","l1":"[^"]*","l2":"[^"]*"/, '"img/hero-3.webp","l1":"Tejido nudo a nudo","l2":"Línea Noche"'); } return mem; };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch {} };
   const clone = x => JSON.parse(JSON.stringify(x));
   const totalStock = p => p.variants.length ? p.variants.reduce((a, v) => a + (v.stock == null || v.stock === '' ? Infinity : Number(v.stock)), 0) : (p.stock == null ? Infinity : p.stock);
