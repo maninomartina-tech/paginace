@@ -31,8 +31,8 @@ input, select, textarea { font: inherit; color: inherit; }
 .header-right { grid-column: 3; justify-self: end; display: flex; align-items: center; gap: 22px; font-size: 13px; }
 .hlink:hover { text-decoration: underline; text-underline-offset: 3px; }
 .menu-btn { grid-column: 1; justify-self: start; display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.burger { display: inline-flex; flex-direction: column; gap: 7px; width: 32px; padding: 6px 0; }
-.burger i { display: block; height: 2.5px; background: var(--tinta); border-radius: 1px; transition: width .25s; }
+.burger { display: flex; flex-direction: column; gap: 5px; width: 24px; padding: 6px 0; }
+.burger i { display: block; flex: none; height: 2px; background: var(--tinta); border-radius: 2px; transition: width .25s; }
 .burger i:nth-child(3) { width: 58%; }
 .menu-btn:hover .burger i:nth-child(3) { width: 100%; }
 .ico { width: 21px; height: 21px; fill: none; stroke: var(--tinta); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
