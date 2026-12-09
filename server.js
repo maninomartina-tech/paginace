@@ -76,6 +76,14 @@ const DEFAULT_SETTINGS = {
   shipping_cost: '6500',
   free_shipping_from: '120000',
   pickup_address: 'Retiro a coordinar por WhatsApp',
+  intro_line1: 'Juana Love®',
+  intro_line2: 'Hecho a mano. Argentina.',
+  intro_line3: 'Colección 2026',
+  banners: JSON.stringify([
+    { image: '/img/hero-1.webp', l1: 'Juana Love', l2: 'Macramé', l3: 'Colección 2026' },
+    { image: '/img/hero-2.webp', l1: 'Hecho a mano', l2: 'Vestido Marea', l3: 'Verano' },
+    { image: '/img/seed-1.webp', l1: 'Tejido nudo a nudo', l2: 'Top Cacao', l3: 'Nuevos ingresos' },
+  ]),
   about: 'Juana Love nace del amor por lo hecho a mano. Cada pieza se anuda una por una con hilos de algodón, en una paleta inspirada en la tierra, la arena y el mar.',
 };
 for (const [k, v] of Object.entries(DEFAULT_SETTINGS)) {

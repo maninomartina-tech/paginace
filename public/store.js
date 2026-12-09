@@ -107,15 +107,25 @@ function home() {
   const featured = PRODUCTS.slice(0, 8);
   const imgs = PRODUCTS.flatMap(p => p.images).filter(Boolean);
   const cats = STORE.categories.filter(c => PRODUCTS.some(p => p.category_slug === c.slug)).slice(0, 2);
+  let banners = [];
+  try { banners = JSON.parse(s.banners || '[]').filter(b => b.image); } catch {}
+  if (!banners.length && imgs[0]) banners = [{ image: imgs[0], l1: 'Juana Love', l2: 'Macramé', l3: 'Colección' }];
+  // Stickers de la intro: [x%, y%, rotación, color]
+  const STK = [[22, 30, -14, 'c'], [44, 22, 4, 't'], [66, 26, -6, 'c'], [80, 18, 38, 't'], [18, 58, 10, 't'], [38, 52, -8, 'c'], [60, 56, 12, 't'], [28, 78, -20, 'c'], [52, 82, 6, 't'], [76, 70, -12, 'c']];
+  const lines = [s.intro_line1, s.intro_line2, s.intro_line3].filter(Boolean);
   app.innerHTML = `
-    <section class="intro">
-      <h1>Juana Love<br><em>macramé</em><br>Hecho a mano</h1>
-      <p>${esc(s.hero_subtitle)}</p>
-      <a href="#/tienda" class="btn">Ver colección</a>
+    <section class="intro2" id="intro2">
+      <div class="intro-type">${lines.map((l, i) => `<span style="--i:${i}">${esc(l)}</span>`).join('')}</div>
+      <div class="stickers" aria-hidden="true">${STK.map(([x, y, r, c], i) => `<span class="stk ${c}" style="left:${x}%;top:${y}%;--r:${r}deg;--d:${(0.15 + i * 0.09).toFixed(2)}s"><b>Juana Love</b><i>macrame</i></span>`).join('')}</div>
+      <a href="#/tienda" class="scroll-hint" onclick="event.preventDefault();document.querySelector('.panels').scrollIntoView({behavior:'smooth'})">Deslizá ↓</a>
     </section>
-    ${imgs[0] ? `<section class="banner"><img src="${esc(imgs[1] || imgs[0])}" alt="">
-      <div class="banner-labels"><span>Colección tierra</span><span>${esc(s.hero_title)}</span><span>2026</span></div>
-      <a href="#/tienda" class="btn light banner-cta">Comprar ahora</a></section>` : ''}
+    <section class="panels">${banners.map((b, i) => `
+      <div class="panel">
+        <img src="${esc(b.image)}" alt="" ${i ? 'loading="lazy"' : ''}>
+        <div class="plabels"><span>${esc(b.l1)}</span><span>${esc(b.l2)}</span><span>${esc(b.l3)}</span></div>
+        <a href="#/tienda" class="btn light panel-cta">Ver colección</a>
+      </div>`).join('')}
+    </section>
     <div class="section-head"><h2>Nuevos ingresos</h2><a href="#/tienda">Ver todo</a></div>
     <section class="grid">${featured.map(card).join('') || '<div class="empty">Pronto vas a ver productos acá.</div>'}</section>
     ${cats.length === 2 ? `<section class="split" style="margin-top:40px">${cats.map(c => {
@@ -128,6 +138,21 @@ function home() {
       <div><b>${Number(s.transfer_discount) ? s.transfer_discount + '% off' : 'Transferencia'}</b>${Number(s.transfer_discount) ? 'Pagando por transferencia' : 'Pagá como prefieras'}</div>
       <div><b>Hecho a mano</b>Piezas únicas tejidas en Argentina</div>
     </section>`;
+  playIntro();
+}
+
+// Los stickers se pegan uno arriba del otro y después salen volando
+function playIntro() {
+  const stk = [...document.querySelectorAll('.stk')];
+  if (!stk.length) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { stk.forEach(e => e.remove()); return; }
+  const leave = setTimeout(() => stk.forEach((e, i) => setTimeout(() => {
+    const ang = Math.random() * Math.PI * 2, dist = 60 + Math.random() * 50;
+    e.style.setProperty('--dx', Math.cos(ang) * dist + 'vw');
+    e.style.setProperty('--dy', Math.sin(ang) * dist + 'vh');
+    e.classList.add('off');
+  }, i * 45)), 2100);
+  window.addEventListener('hashchange', () => clearTimeout(leave), { once: true });
 }
 
 function catalog(catSlug) {

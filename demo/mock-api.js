@@ -19,13 +19,21 @@
         hero_subtitle: 'Prendas de macramé en colores tierra, anudadas una por una.', whatsapp: '5491100000000', instagram: 'juanalove.macrame', email: 'hola@juanalove.com',
         transfer_alias: 'JUANA.LOVE.MACRAME', transfer_cbu: '0000000000000000000000', transfer_holder: 'Juana Love', transfer_discount: '10', mp_link: '',
         shipping_cost: '6500', free_shipping_from: '120000', pickup_address: 'Retiro a coordinar por WhatsApp',
+        intro_line1: 'Juana Love®',
+        intro_line2: 'Hecho a mano. Argentina.',
+        intro_line3: 'Colección 2026',
+        banners: JSON.stringify([
+          { image: 'img/hero-1.webp', l1: 'Juana Love', l2: 'Macramé', l3: 'Colección 2026' },
+          { image: 'img/hero-2.webp', l1: 'Hecho a mano', l2: 'Vestido Marea', l3: 'Verano' },
+          { image: 'img/seed-1.webp', l1: 'Tejido nudo a nudo', l2: 'Top Cacao', l3: 'Nuevos ingresos' },
+        ]),
         about: 'Juana Love nace del amor por lo hecho a mano. Cada pieza se anuda una por una con hilos de algodón, en una paleta inspirada en la tierra, la arena y el mar.',
       },
       session: false,
     };
   }
   let mem = null;
-  const load = () => { if (mem) return mem; try { mem = JSON.parse(localStorage.getItem(KEY)); } catch {} return mem || (mem = seed()); };
+  const load = () => { if (mem) return mem; try { mem = JSON.parse(localStorage.getItem(KEY)); } catch {} if (!mem) mem = seed(); else mem.settings = { ...seed().settings, ...mem.settings }; return mem; };
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); } catch {} };
   const clone = x => JSON.parse(JSON.stringify(x));
   const totalStock = p => p.variants.length ? p.variants.reduce((a, v) => a + (v.stock == null || v.stock === '' ? Infinity : Number(v.stock)), 0) : (p.stock == null ? Infinity : p.stock);

@@ -455,6 +455,15 @@ async function settings() {
           <div class="f-row">${F('shipping_cost', 'Costo de envío a domicilio ($)', '', 'number')}${F('free_shipping_from', 'Envío gratis desde ($)', 'Poné 0 para desactivar', 'number')}</div>
           ${F('pickup_address', 'Info de retiro', 'Ej: Retiro en Palermo, coordinamos por WhatsApp')}
         </div>
+        <div class="card"><h2>Inicio de la tienda <small>Texto grande de la animación de entrada</small></h2>
+          ${F('intro_line1', 'Línea 1')}${F('intro_line2', 'Línea 2')}${F('intro_line3', 'Línea 3')}
+        </div>
+        <div class="card"><h2>Banners del inicio <small>Fotos a pantalla completa, de a una</small></h2>
+          <div id="bannerList"></div>
+          <button type="button" class="btn sm" id="addBanner">+ Agregar banner</button>
+          <input type="file" id="bannerFile" accept="image/*" hidden>
+          <div class="hint" style="margin-top:8px">Usá fotos horizontales. Los 3 textos aparecen sobre la foto (izquierda, centro, derecha).</div>
+        </div>
         <div class="card"><h2>Textos de la tienda</h2>
           ${F('announcement', 'Barra de anuncio (arriba de todo)')}
           ${F('hero_title', 'Frase del banner')}
@@ -471,7 +480,37 @@ async function settings() {
       </div>
       <div class="savebar" style="grid-column:1/-1"><button class="btn primary">Guardar cambios</button></div>
     </form>`;
-  $('#sf').onsubmit = async e => { e.preventDefault(); await api('/api/admin/settings', { method: 'PUT', body: Object.fromEntries(new FormData(e.target)) }); toast('Configuración guardada ✓'); };
+  let banners = [];
+  try { banners = JSON.parse(s.banners || '[]'); } catch {}
+  let target = null;
+  const drawBanners = () => {
+    $('#bannerList').innerHTML = banners.map((b, i) => `
+      <div style="display:grid;grid-template-columns:120px 1fr;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)">
+        <div><div class="photo" style="aspect-ratio:3/2;cursor:pointer" data-pick="${i}">${b.image ? `<img src="${esc(b.image)}" alt="">` : '<div class="drop" style="aspect-ratio:3/2;border:0">+ Foto</div>'}</div>
+          <div style="display:flex;gap:4px;margin-top:6px"><button type="button" class="btn sm" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Subir">↑</button><button type="button" class="btn sm" data-down="${i}" ${i < banners.length - 1 ? '' : 'disabled'} aria-label="Bajar">↓</button><button type="button" class="btn sm danger" data-del="${i}">Quitar</button></div></div>
+        <div style="display:grid;gap:6px">${['l1', 'l2', 'l3'].map((k, j) => `<input data-b="${i}" data-k="${k}" value="${esc(b[k] || '')}" placeholder="${['Texto izquierda', 'Texto centro', 'Texto derecha'][j]}" style="padding:9px 12px;border:1px solid var(--line);border-radius:8px">`).join('')}</div>
+      </div>`).join('') || '<p class="muted" style="margin-bottom:10px">Sin banners: se usa la primera foto de tus productos.</p>';
+    $('#bannerList').querySelectorAll('[data-b]').forEach(inp => inp.oninput = () => banners[inp.dataset.b][inp.dataset.k] = inp.value);
+    $('#bannerList').querySelectorAll('[data-pick]').forEach(el => el.onclick = () => { target = +el.dataset.pick; $('#bannerFile').click(); });
+    $('#bannerList').querySelectorAll('[data-del]').forEach(b => b.onclick = () => { banners.splice(+b.dataset.del, 1); drawBanners(); });
+    $('#bannerList').querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up; [banners[i - 1], banners[i]] = [banners[i], banners[i - 1]]; drawBanners(); });
+    $('#bannerList').querySelectorAll('[data-down]').forEach(b => b.onclick = () => { const i = +b.dataset.down; [banners[i + 1], banners[i]] = [banners[i], banners[i + 1]]; drawBanners(); });
+  };
+  $('#addBanner').onclick = () => { banners.push({ image: '', l1: '', l2: '', l3: '' }); target = banners.length - 1; drawBanners(); $('#bannerFile').click(); };
+  $('#bannerFile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f || target == null) return;
+    const fd = new FormData(); fd.append('images', await resizeImage(f, 2000));
+    try { const r = await api('/api/admin/upload', { method: 'POST', body: fd }); if (r.urls[0]) banners[target].image = r.urls[0]; drawBanners(); toast('Foto cargada. Acordate de guardar.'); }
+    catch (ex) { toast('No se pudo subir: ' + ex.message); }
+  };
+  drawBanners();
+  $('#sf').onsubmit = async e => {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.target));
+    body.banners = JSON.stringify(banners.filter(b => b.image));
+    await api('/api/admin/settings', { method: 'PUT', body }); toast('Configuración guardada ✓');
+  };
 }
 
 // ---------- Router ----------

@@ -16,7 +16,7 @@ cp public/store.css $O/store.css
 sed -e 's|href="/admin/admin.css"|href="admin.css"|; s|src="/admin/admin.js"|src="mock-api.js"></script><script src="admin.js"|; s|href="/img/|href="img/|g; s|href="/" target|href="index.html" target|g' \
     -e 's|<title>Administrador · Juana Love</title>|<title>Administrador · Juana Love</title>\n<meta name="claude:search" content="Panel de administración de una tienda de macramé, estilo Tiendanube: inicio con ventas, productos con fotos y talles, inventario, categorías, ventas, clientes y configuración de pagos y envíos.">|' \
     -e "s|<body>|<body>\n$BAR|" public/admin/index.html > $O/admin.html
-sed -e "s|'/img/logo.png'|'img/logo.png'|g; s|href=\"/#/producto/|href=\"index.html#/producto/|g; s|max = 1600|max = 1000|" public/admin/admin.js > $O/admin.js
+sed -e "s|'/img/logo.png'|'img/logo.png'|g; s|href=\"/#/producto/|href=\"index.html#/producto/|g; s|max = 1600|max = 1000|; s|resizeImage(f, 2000)|resizeImage(f, 1400)|" public/admin/admin.js > $O/admin.js
 sed -e 's|min-height: 100vh|min-height: calc(100vh - 30px)|g' public/admin/admin.css > $O/admin.css
 python3 - <<PY
 p="$O/index.html"; s=open(p).read()
