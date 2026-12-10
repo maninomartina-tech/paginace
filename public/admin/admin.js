@@ -642,9 +642,10 @@ async function settings() {
 
       <div data-tab="eu">
         <div class="card"><h2>Europa · Medios de pago</h2>
-          ${SW('pay_paypal', 'PayPal', s.paypal_configured ? `Conectado (${s.paypal_env === 'live' ? 'cobros reales' : 'modo prueba'}). Los pagos se marcan como pagados solos.` : (s.demo ? 'En la demo el pago se simula.' : 'Falta conectar la cuenta de PayPal en Netlify (ver guía). Mientras tanto no aparece en la tienda.'))}
+          ${SW('pay_paypal', 'PayPal', s.paypal_configured ? `Conectado (${s.paypal_env === 'live' ? 'cobros reales' : 'modo prueba'}). Los pagos se marcan como pagados solos.` : (s.demo ? 'En la demo el pago se simula.' : (s.paypal_me ? 'Con tu link de PayPal.me: la clienta paga con el monto ya cargado y vos marcás el pago a mano.' : 'Cargá abajo tu usuario de PayPal.me para usarlo ya, o conectá la cuenta en Netlify para que se confirme solo (ver guía). Sin ninguno de los dos, no aparece en la tienda.')))}
           ${SW('pay_bizum', 'Bizum', 'La clienta ve tu número y te envía el Bizum. Lo marcás como pagado a mano.')}
           ${F('bizum_phone', 'Teléfono de Bizum', 'Ej: 600 123 456')}
+          ${s.paypal_configured ? '' : F('paypal_me', 'Usuario de PayPal.me', 'Sin conectar PayPal, la clienta paga con tu link paypal.me con el monto ya cargado y vos marcás el pago a mano. Ej: juanalovemacrame (sin la dirección). Se crea gratis en paypal.me.')}
           ${SW('pay_transfer', 'Transferencia bancaria', 'La clienta ve el IBAN. Lo marcás como pagado a mano.')}
           <div class="f-row">${F('transfer_iban', 'IBAN', 'Ej: ES00 0000 0000 0000 0000 0000')}${F('transfer_holder', 'Titular de la cuenta')}</div>
           ${F('transfer_discount', 'Descuento por transferencia (%)', 'Poné 0 para no aplicar descuento', 'number')}

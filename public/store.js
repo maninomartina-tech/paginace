@@ -686,7 +686,7 @@ function giftCard() {
 
 const PAY_LABEL = { paypal: 'PayPal', bizum: 'Bizum', transferencia: 'Transferencia bancaria', efectivo: 'Efectivo', mercadopago: 'Mercado Pago' };
 const payHint = m => ({
-  paypal: 'Tarjeta o cuenta PayPal. El pago se confirma al instante.',
+  paypal: 'Con tarjeta o con tu cuenta PayPal.',
   bizum: 'Te mostramos el número al confirmar el pedido.',
   transferencia: T('Te mostramos el alias y el CBU al confirmar el pedido.', 'Te mostramos el IBAN al confirmar el pedido.'),
   efectivo: T('Solo para retiro en persona.', 'Solo para recogida en persona.'),
@@ -914,6 +914,11 @@ function mountPayPal(o) {
   if (o.payment.demo) {
     box.innerHTML = `<button class="btn block" id="ppDemo" style="background:#FFC439;color:#111">Pagar con PayPal (simulado en la demo)</button>`;
     $('#ppDemo').onclick = async () => { await api('/api/demo/paypal-paid', body()); markPaid(o); };
+    return;
+  }
+  if (!o.payment.paypal_client_id && o.payment.paypal_me) {
+    box.innerHTML = `<a class="btn block" target="_blank" rel="noopener" href="${esc(o.payment.paypal_me)}" style="background:#FFC439;border-color:#FFC439;color:#111">Pagar ${money(o.total)} con PayPal</a>
+      <p class="muted" style="margin-top:10px">El monto ya viene cargado. En la nota pon "Pedido ${o.number}". Cuando lo recibamos, te confirmamos el pedido (también por email).</p>`;
     return;
   }
   if (!o.payment.paypal_client_id) { box.innerHTML = '<p class="muted">PayPal todavía no está configurado. Escríbenos por WhatsApp y te enviamos el enlace de pago.</p>'; return; }
