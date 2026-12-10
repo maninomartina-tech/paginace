@@ -602,12 +602,15 @@ async function settings() {
           ${SW('region_eu', 'Vender en Europa', 'Precios en euros, envíos en España.')}
           <div class="hint" style="margin-top:10px">Si dejás una sola región activa, la tienda no pregunta y entra directo. Para compartir el link de una región: agregá <b>?r=ar</b> o <b>?r=eu</b> al final del link.</div>
         </div>
+        <div class="card"><h2>Mails automáticos</h2>
+          <p>${s.mail_configured ? '✅ <b>Activados.</b> La clienta recibe un mail al comprar (con el detalle y cómo pagar), otro cuando marcás el pago (con los códigos de gift card) y otro cuando marcás el pedido como enviado. A vos te llega un aviso de cada venta nueva al email de "Textos y contacto".' : (s.demo ? 'En la demo no se envían mails.' : '⚠️ <b>Todavía no están conectados.</b> Hace falta cargar la clave de Resend en Netlify (variable RESEND_API_KEY). Los pasos están en el README.')}</p>
+        </div>
         <div class="card"><h2>Productos sin stock</h2>
           ${SW('mto_all', 'Se pueden encargar', 'Cuando un producto (o una talla/color) se queda sin stock, la clienta lo puede encargar y se teje a pedido.')}
           ${F('mto_days', 'Demora hasta tenerlo listo', 'Ej: 10 a 15 días. A la clienta le aparece "Demora aprox. 10 a 15 días en estar lista y después se envía". Cada producto puede tener su propia demora.')}
         </div>
         <div class="card"><h2>Gift cards</h2>
-          ${SW('gift_on', 'Vender gift cards', 'Aparece "Gift Card" en el menú. Es digital: cuando marcás el pago, le mandás el código a la clienta.')}
+          ${SW('gift_on', 'Vender gift cards', 'Aparece "Gift Card" en el menú. Es digital: cuando marcás el pago, a la clienta le llega el código por mail.')}
           <div class="f-row">${REGIONS_ON.includes('eu') ? F('gift_amounts', 'Montos en Europa (€)', 'Separados por coma. Ej: 50, 100, 150') : ''}${REGIONS_ON.includes('ar') ? F('ar_gift_amounts', 'Montos en Argentina ($)', 'Separados por coma. Ej: 30000, 60000, 100000') : ''}</div>
           <div class="hint"><a href="#/giftcards" style="text-decoration:underline">Ver las gift cards vendidas y sus saldos</a></div>
         </div>
@@ -665,8 +668,8 @@ async function settings() {
 
       <div data-tab="ar">
         <div class="card"><h2>Argentina · Medios de pago</h2>
-          ${SW('ar_pay_mp', 'Mercado Pago', 'La clienta paga con el link de abajo (tarjeta, débito o dinero en cuenta). Lo marcás como pagado a mano.')}
-          ${F('ar_mp_link', 'Link de pago de Mercado Pago', 'Creá un link de pago en tu cuenta de Mercado Pago (monto abierto) y pegalo acá. Si lo dejás vacío, le mandás el link por WhatsApp.', 'url')}
+          ${SW('ar_pay_mp', 'Mercado Pago', s.mp_configured ? 'Conectado: la clienta paga en Mercado Pago (tarjeta, cuotas o dinero en cuenta) y la venta se marca como pagada sola.' : 'Sin conectar: la clienta paga con el link de abajo y lo marcás como pagado a mano. Para que se confirme solo, cargá el Access Token en Netlify (variable MP_ACCESS_TOKEN).')}
+          ${s.mp_configured ? '' : F('ar_mp_link', 'Link de pago de Mercado Pago', 'Creá un link de pago en tu cuenta de Mercado Pago (monto abierto) y pegalo acá. Si lo dejás vacío, le mandás el link por WhatsApp.', 'url')}
           ${SW('ar_pay_transfer', 'Transferencia', 'La clienta ve el alias y el CBU. Lo marcás como pagado a mano.')}
           <div class="f-row">${F('ar_transfer_alias', 'Alias')}${F('ar_transfer_cbu', 'CBU / CVU')}</div>
           ${F('ar_transfer_holder', 'Titular de la cuenta')}

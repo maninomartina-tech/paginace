@@ -40,6 +40,23 @@ Las variables de entorno se cambian después en Netlify, y para que se apliquen 
 
 Sin credenciales, PayPal no aparece en el checkout y los demás medios siguen funcionando.
 
+### Mails automáticos (Resend, gratis hasta 3.000 por mes)
+La clienta recibe un mail al comprar (detalle + cómo pagar, con alias/CBU o IBAN), otro cuando se confirma el pago (con los códigos de las gift cards) y otro cuando el pedido se marca como enviado. A la tienda le llega un aviso de cada venta nueva al email de Configuración.
+1. Crear una cuenta en resend.com.
+2. **Domains → Add domain →** `juanalovemacrame.com`. Resend muestra unos registros DNS (TXT/MX): cargarlos en Cloudflare → DNS → Registros, con la nube gris (Solo DNS). Esperar a que el dominio quede "Verified".
+3. **API Keys → Create API key** (permiso "Sending access").
+4. En Netlify → Environment variables: `RESEND_API_KEY` = la clave. Opcional: `MAIL_FROM` = `Juana Love Macramé <pedidos@juanalovemacrame.com>` (es el valor por defecto).
+5. Volver a publicar (Deploys → Trigger deploy). En el panel → Configuración → "Mails automáticos" tiene que decir "Activados".
+
+### Mercado Pago (cobro directo, se confirma solo)
+1. Entrar a mercadopago.com.ar/developers con la cuenta de Mercado Pago **donde querés recibir la plata** → **Tus integraciones → Crear aplicación** (tipo: pagos online, Checkout Pro).
+2. En la aplicación → **Credenciales de producción** → copiar el **Access Token** (empieza con `APP_USR-`). No compartirlo con nadie.
+3. En Netlify → Environment variables: `MP_ACCESS_TOKEN` = ese Access Token. Volver a publicar.
+4. En el panel → Configuración → Argentina, dejar activado "Mercado Pago": tiene que decir "Conectado".
+5. Probar con una compra real de bajo monto y devolverla desde Mercado Pago.
+
+La tienda le avisa a Mercado Pago a qué dirección mandar la confirmación (`/api/mp/webhook`), así que no hace falta configurar nada más. Si el sitio se abre desde varias direcciones, conviene fijar `SITE_URL` = `https://juanalovemacrame.com`.
+
 ## Cómo funciona
 
 - `lib/core.js`: toda la lógica (productos, pedidos, stock, panel, PayPal). La usan las tres versiones.

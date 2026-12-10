@@ -26,6 +26,8 @@ const api = createApi({
   storage,
   adminPassword: process.env.ADMIN_PASSWORD || 'juana2026',
   paypal: { clientId: process.env.PAYPAL_CLIENT_ID, secret: process.env.PAYPAL_SECRET, env: process.env.PAYPAL_ENV || 'sandbox' },
+  mail: { apiKey: process.env.RESEND_API_KEY, from: process.env.MAIL_FROM },
+  mp: { token: process.env.MP_ACCESS_TOKEN },
 });
 
 const app = express();
@@ -42,7 +44,7 @@ app.all(/^\/api\//, async (req, res) => {
     const fd = await new Response(Buffer.concat(chunks), { headers: { 'content-type': req.headers['content-type'] } }).formData();
     for (const f of fd.getAll('images')) if (typeof f !== 'string') files.push({ name: f.name, type: f.type, data: new Uint8Array(await f.arrayBuffer()) });
   }
-  const r = await api.handle({ method: req.method, path: req.path, body: req.body, cookies: req.cookies, files, ip: req.ip });
+  const r = await api.handle({ method: req.method, path: req.path, body: req.body, cookies: req.cookies, files, ip: req.ip, origin: process.env.SITE_URL || `${req.protocol}://${req.get('host')}`, query: req.query });
   for (const c of r.cookies) res.cookie(c.name, c.value, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: c.maxAge * 1000 });
   res.status(r.status).json(r.body);
 });

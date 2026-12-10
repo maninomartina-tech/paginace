@@ -22,6 +22,8 @@ const getApi = () => api || (api = core.createApi({
   storage,
   adminPassword: process.env.ADMIN_PASSWORD,
   paypal: { clientId: process.env.PAYPAL_CLIENT_ID, secret: process.env.PAYPAL_SECRET, env: process.env.PAYPAL_ENV || 'sandbox' },
+  mail: { apiKey: process.env.RESEND_API_KEY, from: process.env.MAIL_FROM },
+  mp: { token: process.env.MP_ACCESS_TOKEN },
 }));
 
 const parseCookies = h => Object.fromEntries((h || '').split(';').map(x => x.trim().split('=')).filter(x => x[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join('='))]));
@@ -44,7 +46,7 @@ export default async (req, context) => {
     const fd = await req.formData();
     for (const f of fd.getAll('images')) if (typeof f !== 'string') files.push({ name: f.name, type: f.type, data: new Uint8Array(await f.arrayBuffer()) });
   }
-  const r = await getApi().handle({ method: req.method, path: url.pathname, body, cookies: parseCookies(req.headers.get('cookie')), files, ip: (context && context.ip) || req.headers.get('x-nf-client-connection-ip') || '' });
+  const r = await getApi().handle({ method: req.method, path: url.pathname, body, cookies: parseCookies(req.headers.get('cookie')), files, ip: (context && context.ip) || req.headers.get('x-nf-client-connection-ip') || '', origin: process.env.SITE_URL || url.origin, query: Object.fromEntries(url.searchParams) });
   const headers = new Headers({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
   for (const c of r.cookies) headers.append('Set-Cookie', `${c.name}=${encodeURIComponent(c.value)}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${c.maxAge}`);
   return new Response(JSON.stringify(r.body), { status: r.status, headers });

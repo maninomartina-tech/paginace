@@ -661,12 +661,11 @@ function giftCard() {
         <div class="sizes gc-amounts">${amounts.map(a => `<button type="button" class="size" data-a="${a}">${money(a)}</button>`).join('')}</div>
         <div class="fields" style="margin-top:20px">
           <div class="field full"><label>${T('Para (nombre de quien la recibe)', 'Para (nombre de quien la recibe)')}</label><input id="gcTo" maxlength="120"></div>
-          <div class="field full"><label>${T('Email de quien la recibe (opcional)', 'Email de quien la recibe (opcional)')}</label><input id="gcEmail" type="email" maxlength="120"></div>
           <div class="field full"><label>Mensaje (opcional)</label><textarea id="gcMsg" rows="3" maxlength="300"></textarea></div>
         </div>
         <button class="btn block" id="gcAdd" style="margin-top:18px">Agregar al carrito</button>
         <ul class="gc-notes">
-          <li>${T('Es digital: cuando se confirma el pago te mandamos el código por email o WhatsApp.', 'Es digital: cuando se confirma el pago te enviamos el código por email o WhatsApp.')}</li>
+          <li>${T('Es digital: se suma a tu carrito y la pagás junto con tu compra. Cuando se confirma el pago, te llega el código a tu email para que se lo regales.', 'Es digital: se añade a tu carrito y la pagas junto con tu compra. Cuando se confirma el pago, te llega el código a tu email para que se lo regales.')}</li>
           <li>${T('Se usa en la tienda poniendo el código al finalizar la compra. Si sobra saldo, queda para la próxima.', 'Se usa en la tienda poniendo el código al finalizar la compra. Si sobra saldo, queda para la próxima.')}</li>
           <li>${T('Vale para compras en Argentina, en pesos.', 'Vale para compras en Europa, en euros.')}</li>
         </ul>
@@ -679,10 +678,9 @@ function giftCard() {
   app.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { amount = Number(b.dataset.a); draw(); });
   draw();
   $('#gcAdd').onclick = () => {
-    const email = $('#gcEmail').value.trim();
-    if (email && !/^\S+@\S+\.\S+$/.test(email)) return toast(T('Revisá el email', 'Revisa el email'));
-    cart.push({ product_id: 0, gift: { amount, to: $('#gcTo').value.trim(), email, message: $('#gcMsg').value.trim() }, key: 'g' + Date.now(), slug: '', name: 'Gift Card', price: amount, image: '', variant: '', qty: 1, max: 1, stock: null });
-    saveCart(); openCart();
+    cart.push({ product_id: 0, gift: { amount, to: $('#gcTo').value.trim(), email: '', message: $('#gcMsg').value.trim() }, key: 'g' + Date.now(), slug: '', name: 'Gift Card', price: amount, image: '', variant: '', qty: 1, max: 1, stock: null });
+    saveCart(); openCart(); toast(T('Gift card agregada al carrito', 'Gift card añadida al carrito'));
+    $('#gcTo').value = ''; $('#gcMsg').value = '';
   };
 }
 
@@ -810,6 +808,11 @@ function checkout() {
       try { sessionStorage.setItem('jl_last_order', JSON.stringify(order)); } catch {}
       window.__lastOrder = order;
       RAW_PRODUCTS = await api('/api/products'); PRODUCTS = localize(RAW_PRODUCTS);
+      if (order.payment && order.payment.method === 'mercadopago' && order.payment.mp_ready && !order.paid) {
+        $('#payBtn').textContent = T('Te llevamos a Mercado Pago…', 'Te llevamos a Mercado Pago…');
+        try { const r = await api('/api/mp/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: order.number, access: order.access }) }); location.href = r.url; return; }
+        catch { /* si falla, la página de gracias muestra el botón para reintentar */ }
+      }
       location.hash = '#/gracias';
     } catch (ex) { err(ex.message); $('#payBtn').disabled = false; $('#payBtn').textContent = 'Confirmar pedido'; }
   };
@@ -825,12 +828,15 @@ function thanks() {
   const ref = `Pedido ${o.number}`;
   const msg = `¡Hola! Hice el pedido #${o.number} por ${money(o.total)} a nombre de ${o.name}.` + (['transferencia', 'bizum', 'mercadopago'].includes(p.method) && !paid ? ' Te envío el comprobante.' : '');
   let box = '';
-  if (paid) box = `<p><b>${p.method === 'giftcard' ? T('¡Listo! Tu gift card cubrió todo el pedido.', '¡Listo! Tu gift card cubrió todo el pedido.') : '¡Pago recibido!'}</b> Ya estamos preparando tu pedido. ${T('Te vamos a escribir', 'Te escribiremos')} por WhatsApp o email.</p>`;
+  if (paid) box = `<p><b>${p.method === 'giftcard' ? T('¡Listo! Tu gift card cubrió todo el pedido.', '¡Listo! Tu gift card cubrió todo el pedido.') : '¡Pago recibido!'}</b> Ya estamos preparando tu pedido.</p>`;
   else if (p.method === 'paypal') box = `<p><b>Paga ${money(o.total)} con PayPal</b> para confirmar tu pedido:</p><div id="ppBox" style="margin-top:14px;max-width:420px"></div><div id="ppErr"></div>`;
   else if (p.method === 'bizum') box = `<p><b>Envía ${money(o.total)} por Bizum a:</b></p>
     <p>Teléfono: <b>${esc(p.bizum_phone || 'te lo enviamos por WhatsApp')}</b> ${p.bizum_phone ? copyBtn(p.bizum_phone, 'Número copiado') : ''}</p>
     <p>Concepto: <b>${esc(ref)}</b> ${copyBtn(ref, 'Concepto copiado')}</p>
     <p class="muted" style="margin-top:10px">Cuando recibamos el Bizum, preparamos tu pedido.</p>`;
+  else if (p.method === 'mercadopago' && p.mp_ready) box = `<p><b>Pagá ${money(o.total)} con Mercado Pago</b></p>
+    <p style="margin-top:12px"><button class="btn" id="mpPay" style="background:#009EE3;border-color:#009EE3">Pagar con Mercado Pago</button></p>
+    <p class="muted" style="margin-top:10px">Pagás con tarjeta, en cuotas o con dinero en cuenta. Cuando se acredita, tu pedido se confirma solo.</p><div id="mpErr"></div>`;
   else if (p.method === 'mercadopago') box = `<p><b>Pagá ${money(o.total)} con Mercado Pago</b></p>
     ${p.mp_link ? `<p style="margin-top:12px"><a class="btn" target="_blank" rel="noopener" href="${esc(p.mp_link)}" style="background:#009EE3;border-color:#009EE3">Pagar con Mercado Pago</a></p>
     <p class="muted" style="margin-top:10px">Ingresá el monto exacto (${money(o.total)}) y en el detalle poné "${esc(ref)}". Cuando se acredite, preparamos tu pedido.</p>`
@@ -849,8 +855,8 @@ function thanks() {
   app.innerHTML = `<div class="done">
     <p class="muted">Pedido #${o.number}</p>
     <h1>¡Gracias, ${esc(String(o.name).split(' ')[0])}!</h1>
-    <p style="margin-top:16px">${o.digital ? T('Recibimos tu pedido.', 'Hemos recibido tu pedido.') : T('Recibimos tu pedido y reservamos tus productos.', 'Hemos recibido tu pedido y reservado tus productos.')}</p>
-    ${(o.items || []).some(i => i.gift) ? `<div class="box" style="text-align:left"><b>Gift card${(o.items || []).filter(i => i.gift).length > 1 ? 's' : ''}:</b> ${T('cuando se confirme el pago te mandamos el código por email o WhatsApp para que se lo regales.', 'cuando se confirme el pago te enviamos el código por email o WhatsApp para que se lo regales.')}</div>` : ''}
+    <p style="margin-top:16px">${o.digital ? T('Recibimos tu pedido.', 'Hemos recibido tu pedido.') : T('Recibimos tu pedido y reservamos tus productos.', 'Hemos recibido tu pedido y reservado tus productos.')}${o.mailed ? ` ${T('Te mandamos el detalle a', 'Te hemos enviado el detalle a')} <b>${esc(o.email || '')}</b>.` : ''}</p>
+    ${(o.items || []).some(i => i.gift) ? `<div class="box" style="text-align:left"><b>Gift card${(o.items || []).filter(i => i.gift).length > 1 ? 's' : ''}:</b> ${T('cuando se confirme el pago te llega el código a tu email para que se lo regales.', 'cuando se confirme el pago te llega el código a tu email para que se lo regales.')}</div>` : ''}
     ${o.gift_applied ? `<p class="muted">${T('Usaste', 'Usaste')} ${money(o.gift_applied)} ${T('de tu gift card.', 'de tu gift card.')}</p>` : ''}
     ${(o.items || []).some(i => i.made_to_order) ? `<div class="box mto-box" style="text-align:left"><b>Tu pedido incluye piezas por encargo.</b> ${T('Las empezamos a tejer cuando se acredita el pago', 'Las empezamos a tejer cuando se confirma el pago')}${[...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].length ? ` y están listas en aprox. ${esc([...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].join(' / '))}` : ''}; después se envían (${esc(STORE.settings.shipping_days)}). ${T('Te avisamos cuando salgan.', 'Te avisamos cuando salgan.')}</div>` : ''}
     <div class="box">${box}</div>
@@ -860,6 +866,39 @@ function thanks() {
     try { await navigator.clipboard.writeText(b.dataset.copy); toast(b.dataset.label); } catch { toast(b.dataset.copy); }
   });
   if (p.method === 'paypal' && !paid) mountPayPal(o);
+  const mpb = $('#mpPay');
+  if (mpb) mpb.onclick = async () => {
+    mpb.disabled = true; mpb.textContent = 'Conectando…';
+    try { const r = await api('/api/mp/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: o.number, access: o.access }) }); location.href = r.url; }
+    catch (ex) { $('#mpErr').innerHTML = `<div class="error">${esc(ex.message)}</div>`; mpb.disabled = false; mpb.textContent = 'Pagar con Mercado Pago'; }
+  };
+}
+
+// Vuelta desde Mercado Pago (?mp=N&payment_id=…) o link de pago del mail (?pagar=N&k=…)
+async function mpReturn() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('pagar') && q.get('k')) {
+    history.replaceState(null, '', location.pathname);
+    try { const r = await api('/api/mp/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: q.get('pagar'), access: q.get('k') }) }); location.href = r.url; return true; }
+    catch (ex) { app.innerHTML = `<div class="done"><h1>No pudimos abrir el pago</h1><p style="margin-top:14px">${esc(ex.message)}</p><p style="margin-top:20px"><a class="btn" href="#/">Volver a la tienda</a></p></div>`; return true; }
+  }
+  if (!q.get('mp')) return false;
+  const number = Number(q.get('mp')), pid = q.get('payment_id') || q.get('collection_id');
+  history.replaceState(null, '', location.pathname + '#/gracias');
+  let res = { paid: false, status: q.get('status') || q.get('collection_status') || '' };
+  if (pid && pid !== 'null') { try { res = await api('/api/mp/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number, payment_id: pid }) }); } catch {} }
+  let o = null; try { o = JSON.parse(sessionStorage.getItem('jl_last_order') || 'null'); } catch {}
+  if (o && o.number === number) {
+    if (res.paid) { markPaid(o); return true; }
+    location.hash = '#/gracias'; thanks();
+    const pending = /pending|in_process/.test(res.status);
+    $('#mpErr') && ($('#mpErr').innerHTML = `<div class="${pending ? 'box' : 'error'}" style="margin-top:12px">${pending ? 'Tu pago está en proceso. Cuando Mercado Pago lo acredite, te llega un mail y tu pedido se confirma solo.' : 'El pago no se completó. Podés intentarlo de nuevo.'}</div>`);
+    return true;
+  }
+  app.innerHTML = `<div class="done"><p class="muted">Pedido #${number}</p><h1>${res.paid ? '¡Pago recibido!' : /pending|in_process/.test(res.status) ? 'Pago en proceso' : 'El pago no se completó'}</h1>
+    <p style="margin-top:16px">${res.paid ? 'Gracias por tu compra. Te mandamos el detalle por mail y ya estamos preparando tu pedido.' : /pending|in_process/.test(res.status) ? 'Cuando Mercado Pago lo acredite, te llega un mail y tu pedido se confirma solo.' : 'Podés volver a intentarlo desde el link de pago que te llegó por mail, o escribinos por WhatsApp.'}</p>
+    <p style="margin-top:20px"><a class="btn" href="#/tienda">Seguir comprando</a></p></div>`;
+  return true;
 }
 
 function markPaid(o) {
@@ -1197,5 +1236,6 @@ $('#regionBtn').onclick = () => changeRegion();
     r = await pickRegion();
   }
   applyRegion(r);
+  if (new URLSearchParams(location.search).has('mp') || new URLSearchParams(location.search).has('pagar')) { if (await mpReturn()) return; }
   route();
 })();
