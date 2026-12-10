@@ -42,7 +42,7 @@ app.all(/^\/api\//, async (req, res) => {
     const fd = await new Response(Buffer.concat(chunks), { headers: { 'content-type': req.headers['content-type'] } }).formData();
     for (const f of fd.getAll('images')) if (typeof f !== 'string') files.push({ name: f.name, type: f.type, data: new Uint8Array(await f.arrayBuffer()) });
   }
-  const r = await api.handle({ method: req.method, path: req.path, body: req.body, cookies: req.cookies, files });
+  const r = await api.handle({ method: req.method, path: req.path, body: req.body, cookies: req.cookies, files, ip: req.ip });
   for (const c of r.cookies) res.cookie(c.name, c.value, { httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: c.maxAge * 1000 });
   res.status(r.status).json(r.body);
 });
