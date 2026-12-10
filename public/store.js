@@ -1162,6 +1162,10 @@ function applyRegion(r) {
   $('#arrepLink').innerHTML = r === 'ar' ? ' · <a href="#/arrepentimiento">Botón de arrepentimiento</a>' : '';
   $('#fWa').innerHTML = s.whatsapp ? `<a href="https://wa.me/${esc(s.whatsapp)}" target="_blank" rel="noopener">WhatsApp</a>` : '';
   buildMenu();
+  // Botón flotante de WhatsApp para consultas (número de la región)
+  const wa = $('#waFloat');
+  if (s.whatsapp) { wa.href = `https://wa.me/${encodeURIComponent(s.whatsapp)}?text=${encodeURIComponent(T('¡Hola! Quiero hacer una consulta 💛', '¡Hola! Quiero hacer una consulta 💛'))}`; wa.hidden = false; $('.wa-tip').textContent = T('Consultanos', 'Consúltanos'); }
+  else wa.hidden = true;
   renderCart();
 }
 window.changeRegion = async () => {

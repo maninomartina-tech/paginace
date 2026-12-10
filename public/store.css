@@ -428,3 +428,13 @@ body.home .header.clear .searchbar { color: var(--tinta); }
 .care-list li span { font-family: var(--serif); font-size: 22px; color: var(--terracota); }
 .care-end { font-size: 16px; line-height: 1.7; margin-bottom: 30px; }
 .care-end em { font-family: var(--serif); font-size: 20px; color: var(--cacao); }
+
+/* ---------- WhatsApp flotante ---------- */
+.wa-float { position: fixed; right: 22px; bottom: 22px; z-index: 45; width: 56px; height: 56px; border-radius: 50%; background: var(--cacao); color: var(--crema); display: grid; place-items: center; box-shadow: 0 10px 26px -8px rgba(43,32,25,.55); transition: transform .25s, background .25s; }
+.wa-float[hidden] { display: none; }
+.wa-float svg { width: 28px; height: 28px; fill: currentColor; }
+.wa-float:hover { transform: translateY(-2px) scale(1.04); background: var(--tinta); }
+.wa-tip { position: absolute; right: 66px; top: 50%; transform: translate(6px, -50%); white-space: nowrap; background: var(--tinta); color: var(--crema); font-size: 12px; letter-spacing: .04em; padding: 7px 11px; border-radius: 6px; opacity: 0; pointer-events: none; transition: .25s; }
+.wa-float:hover .wa-tip { opacity: 1; transform: translate(0, -50%); }
+body:has(.drawer.show) .wa-float, body:has(.mobile-nav.show) .wa-float { opacity: 0; pointer-events: none; }
+@media (max-width: 900px) { .wa-float { right: 16px; bottom: 16px; width: 52px; height: 52px; } }
