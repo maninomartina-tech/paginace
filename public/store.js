@@ -150,7 +150,9 @@ function home() {
       const p = PRODUCTS.find(p => p.category_slug === c.slug);
       return `<a href="#/tienda/${esc(c.slug)}"><img src="${esc(p.images[0])}" alt="" loading="lazy"><span>${esc(c.name)}</span></a>`;
     }).join('')}</section>` : ''}
-    <section class="manifesto"><p>Cada pieza se anuda <em>a mano</em>, nudo por nudo, en hilos de algodón y colores de la tierra.</p></section>
+    <section class="manifesto care-teaser"><p>${T('Cuidá', 'Cuida')} tu prenda, <em>hecha a mano</em></p>
+      <span class="care-sub">${T('Es de algodón y está tejida nudo a nudo: con unos cuidados simples te acompaña por mucho más tiempo.', 'Es de algodón y está tejida nudo a nudo: con unos cuidados sencillos te acompañará mucho más tiempo.')}</span>
+      <a class="btn" href="#/cuidados">${T('Ver cómo cuidarla', 'Ver cómo cuidarla')}</a></section>
     <section class="perks">
       <div><b>${T('Envíos a todo el país', 'Envíos a toda España')}</b>${Number(s.free_shipping_from) ? `Gratis desde ${money(s.free_shipping_from)}` : esc(s.shipping_days)}</div>
       <div><b>Paga como prefieras</b>${(STORE.payments || []).map(m => PAY_LABEL[m]).join(' · ')}</div>
@@ -908,6 +910,27 @@ function help() {
     <h3>Cambios y devoluciones</h3><p>Tienes 14 días naturales desde que recibes tu pedido para devolverlo, sin dar explicaciones. Consulta las <a href="#/devoluciones" style="text-decoration:underline">condiciones de devolución</a>.</p>
     <p style="margin-top:28px"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}">Escríbenos</a></p></div>`);
 }
+// ---------- Cuidados ----------
+function care() {
+  document.title = 'Cuidados · Juana Love Macramé';
+  const tips = [
+    T('Lavar a mano con agua fría y jabón neutro.', 'Lavar a mano con agua fría y jabón neutro.'),
+    T('No utilizar lavarropas ni secadora.', 'No utilizar lavadora ni secadora.'),
+    'No frotar, retorcer ni centrifugar.',
+    'Secar en posición horizontal y a la sombra.',
+    'No utilizar blanqueadores ni planchar directamente.',
+    'Guardar preferentemente doblada para evitar que se deforme.',
+  ];
+  app.innerHTML = `<section class="care">
+    <div class="crumbs"><a href="#/">Inicio</a> · Cuidados</div>
+    <h1>${T('Cuidá', 'Cuida')} tu prenda</h1>
+    <p class="care-lead">Nuestras piezas están realizadas a mano con hilo de algodón, por eso requieren un cuidado especial para conservar su forma, textura y diseño.</p>
+    <ol class="care-list">${tips.map((t, i) => `<li><span>${String(i + 1).padStart(2, '0')}</span>${esc(t)}</li>`).join('')}</ol>
+    <p class="care-end">Cada pieza lleva tiempo, dedicación y mucho amor. <em>${T('Cuidarla', 'Cuidarla')} es parte de hacer que te acompañe por mucho más tiempo.</em></p>
+    <a class="btn" href="#/tienda">Ver la tienda</a>
+  </section>`;
+}
+
 function about() {
   const s = STORE.settings;
   const img = s.about_image || PRODUCTS.flatMap(p => p.images)[0];
@@ -1024,7 +1047,7 @@ function buildMenu() {
       : `<a href="${esc(h)}">${esc(n)}</a>`).join('')}
       <a href="#/tienda" class="mn-all">${T('Ver toda la tienda', 'Ver toda la tienda')}</a></nav>
     <div class="mn-foot">
-      <a href="#/ayuda">${T('Envíos y pagos', 'Envíos y pagos')}</a><a href="#/nosotras">Nosotras</a>
+      <a href="#/ayuda">${T('Envíos y pagos', 'Envíos y pagos')}</a><a href="#/cuidados">Cuidados</a><a href="#/nosotras">Nosotras</a>
       <a href="${esc(ig)}" target="_blank" rel="noopener">Instagram</a>
       ${regionCodes().length > 1 ? `<a href="#" onclick="changeRegion();return false">${r === 'ar' ? 'Argentina · cambiar' : 'Europa · cambiar'}</a>` : ''}
     </div>`;
@@ -1063,6 +1086,7 @@ function route() {
   if (parts[0] === 'gracias') return thanks();
   if (parts[0] === 'ayuda') return help();
   if (parts[0] === 'nosotras') return about();
+  if (parts[0] === 'cuidados') return care();
   if (parts[0] === 'aviso-legal') return legalNotice();
   if (parts[0] === 'privacidad') return privacy();
   if (parts[0] === 'devoluciones') return returnsPolicy();
