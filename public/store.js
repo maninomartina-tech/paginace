@@ -910,9 +910,14 @@ function help() {
 }
 function about() {
   const s = STORE.settings;
-  const img = PRODUCTS.flatMap(p => p.images)[0];
-  app.innerHTML = `<div class="page"><h1>Nosotras</h1><p style="font-size:17px">${esc(s.about)}</p>
-    ${img ? `<img src="${esc(img)}" alt="" style="margin-top:30px;width:100%">` : ''}</div>`;
+  const img = s.about_image || PRODUCTS.flatMap(p => p.images)[0];
+  const paras = String(s.about || '').split(/\n\s*\n/).map(t => t.trim()).filter(Boolean);
+  app.innerHTML = `<section class="about">
+    ${img ? `<div class="about-img"><img src="${esc(img)}" alt="Juana Love Macramé"></div>` : ''}
+    <div class="about-text"><div class="crumbs"><a href="#/">Inicio</a> · Nosotras</div><h1>Nosotras</h1>
+      ${paras.map((t, i) => `<p class="${i === 0 ? 'lead' : ''}">${esc(t).replace(/\n/g, '<br>')}</p>`).join('')}
+      <div class="about-cta"><a class="btn" href="#/tienda">Ver la tienda</a>${s.whatsapp ? `<a class="btn ghost" target="_blank" rel="noopener" href="https://wa.me/${esc(s.whatsapp)}?text=${encodeURIComponent('¡Hola! Quiero consultar por una prenda a medida 💛')}">Consultar a medida</a>` : ''}</div>
+    </div></section>`;
 }
 
 // ---------- Páginas legales: cada región muestra las que pide su ley ----------

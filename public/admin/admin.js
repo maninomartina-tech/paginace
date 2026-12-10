@@ -628,7 +628,11 @@ async function settings() {
           <div class="hint" style="margin-top:8px">Las fotos quedan guardadas en la tienda; la copia guarda sus links.</div>
         </div>
         <div class="card"><h2>Textos y contacto</h2>
-          ${F('about', 'Sobre nosotras', '', 'textarea')}
+          ${F('about', 'Sobre nosotras', 'Para separar párrafos, dejá una línea en blanco.', 'textarea')}
+          <div class="f"><label>Foto de "Nosotras"</label>
+            <div style="display:flex;gap:12px;align-items:center"><img id="aboutPrev" src="${esc(s.about_image || '/img/logo.png')}" alt="" style="width:72px;height:96px;object-fit:cover;border-radius:8px;border:1px solid var(--line)">
+            <button type="button" class="btn sm" id="aboutBtn">Cambiar foto</button></div>
+            <input type="hidden" name="about_image" value="${esc(s.about_image || '')}"><input type="file" id="aboutFile" accept="image/*" hidden></div>
           <div class="f-row">${F('instagram', 'Instagram', 'Usuario, sin @')}${F('email', 'Email', '', 'email')}</div>
         </div>
       </div>
@@ -729,6 +733,13 @@ async function settings() {
     catch (ex) { toast('No se pudo subir: ' + ex.message); }
   };
   drawBanners();
+  $('#aboutBtn').onclick = () => $('#aboutFile').click();
+  $('#aboutFile').onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const fd = new FormData(); fd.append('images', await resizeImage(f, 2000));
+    try { const r = await api('/api/admin/upload', { method: 'POST', body: fd }); if (r.urls[0]) { $('#sf').elements.about_image.value = r.urls[0]; $('#aboutPrev').src = r.urls[0]; toast('Foto cargada. Acordate de guardar.'); } }
+    catch (ex) { toast('No se pudo subir: ' + ex.message); }
+  };
   $('#sf').onsubmit = async e => {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.target));

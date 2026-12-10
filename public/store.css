@@ -402,3 +402,17 @@ body.home .header.clear .searchbar { color: var(--tinta); }
   animation: lSweep 1.6s cubic-bezier(.45,0,.25,1) .9s both; }
 @keyframes lSweep { from { left: -60%; } to { left: 120%; } }
 .lintro.wait { animation: none; opacity: 1; }
+
+/* ---------- Nosotras ---------- */
+.about { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; max-width: 1200px; margin: 0 auto; padding: 48px 28px 80px; }
+.about-img img { width: 100%; aspect-ratio: 3/4; object-fit: cover; object-position: center 30%; display: block; }
+.about-text h1 { font-family: var(--serif); font-weight: 400; font-size: 52px; margin: 8px 0 22px; }
+.about-text p { font-size: 16px; line-height: 1.75; color: var(--tinta); margin-bottom: 16px; max-width: 480px; }
+.about-text p.lead { font-family: var(--serif); font-size: 26px; line-height: 1.35; }
+.about-cta { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 26px; }
+@media (max-width: 900px) {
+  .about { grid-template-columns: 1fr; gap: 26px; padding: 0 0 56px; }
+  .about-text { padding: 0 16px; }
+  .about-text h1 { font-size: 40px; }
+  .about-text p.lead { font-size: 22px; }
+}
