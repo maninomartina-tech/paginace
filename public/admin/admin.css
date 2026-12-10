@@ -201,3 +201,13 @@ tr.click:hover td { background: #FBF8F4; }
 .catform input, .catform select { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; }
 .catform input:not([type=number]) { flex: 1; min-width: 160px; }
 .catsel { padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; background: #fff; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 16px; }
+.seg button { border: 0; background: transparent; padding: 8px 14px; border-radius: 9px; font: inherit; font-size: 14px; cursor: pointer; color: inherit; }
+.seg button small { opacity: .6; margin-left: 2px; }
+.seg button.on { background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.08); font-weight: 600; }
+.rates .f-row { max-width: 520px; }
+.rhead { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+.rhead.first { margin-top: 0; padding-top: 0; border-top: 0; }
+.rshow { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
+.rshow input { width: 18px; height: 18px; accent-color: #5B3A29; }
+.rprices.off { opacity: .4; }

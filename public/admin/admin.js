@@ -62,25 +62,51 @@ async function refreshBadge() {
 // ---------- Inicio ----------
 async function dashboard() {
   setNav('inicio', 'Inicio');
-  const d = await api('/api/admin/dashboard');
-  const regs = Object.entries(d.regions);
-  const chart = ([r, x]) => {
-    const max = Math.max(...x.last7.map(v => v.v), 1);
-    return `<div class="card"><h2>${regs.length > 1 ? RG[r].name + ' · ' : ''}Facturación últimos 7 días <small>solo ventas pagadas</small></h2>
-      <div class="chart">${x.last7.map(v => `<div class="col"><span class="val">${v.v ? money(v.v, x.currency) : ''}</span><div class="bar" style="height:${(v.v / max) * 100}%"></div><span class="d">${new Date(v.d + 'T12:00').toLocaleDateString('es-ES', { weekday: 'short' })}</span></div>`).join('')}</div></div>`;
+  const [d, cfg] = await Promise.all([api('/api/admin/dashboard'), api('/api/admin/settings')]);
+  const codes = Object.keys(d.regions);
+  // Vista: una región, o todo junto convertido a dólares
+  let mode = localStorage.getItem('jl_dash') || codes[0];
+  if (mode !== 'usd' && !codes.includes(mode)) mode = codes[0];
+  const rate = { EUR: Number(String(cfg.usd_per_eur).replace(',', '.')) || 0, ARS: Number(String(cfg.ars_per_usd).replace(',', '.')) || 0 };
+  const toUsd = (v, cur) => cur === 'USD' ? v : cur === 'EUR' ? (rate.EUR ? v * rate.EUR : null) : (rate.ARS ? v / rate.ARS : null);
+  const fmtUsd = v => v == null ? '—' : 'US$ ' + new Intl.NumberFormat('es-AR', { maximumFractionDigits: v < 100 ? 2 : 0 }).format(v);
+  const view1 = () => {
+    if (mode !== 'usd') { const x = d.regions[mode]; return { fmt: v => money(v, x.currency), today: x.sales_today, month: x.sales_month, last7: x.last7, pending: x.pending_payment, ship: x.to_ship, missing: [] }; }
+    const missing = codes.filter(r => !toUsd(1, d.regions[r].currency)).map(r => RG[r].name);
+    const add = key => codes.reduce((a, r) => { const x = d.regions[r], u = toUsd(x[key].v, x.currency); return { v: a.v + (u || 0), c: a.c + x[key].c }; }, { v: 0, c: 0 });
+    const last7 = d.regions[codes[0]].last7.map((day, i) => ({ d: day.d, ...codes.reduce((a, r) => { const x = d.regions[r].last7[i], u = toUsd(x.v, d.regions[r].currency); return { v: a.v + (u || 0), c: a.c + x.c }; }, { v: 0, c: 0 }) }));
+    return { fmt: fmtUsd, today: add('sales_today'), month: add('sales_month'), last7, pending: codes.reduce((a, r) => a + d.regions[r].pending_payment, 0), ship: codes.reduce((a, r) => a + d.regions[r].to_ship, 0), missing };
   };
-  const stat = (label, key) => `<div class="stat"><div class="l">${label}</div>${regs.map(([r, x]) => `<div class="v" style="${regs.length > 1 ? 'font-size:22px' : ''}">${money(x[key].v, x.currency)}${regs.length > 1 ? ` <small class="muted" style="font-size:12px">${RG[r].code}</small>` : ''}</div>`).join('')}<div class="s">${regs.reduce((a, [, x]) => a + x[key].c, 0)} ventas pagadas</div></div>`;
+  const draw = () => {
+    const x = view1(), max = Math.max(...x.last7.map(v => v.v), 1);
+    const ventas = c => `${c} venta${c === 1 ? '' : 's'} pagada${c === 1 ? '' : 's'}`;
+    $('#dashTop').innerHTML = `
+      <div class="seg">${codes.map(r => `<button type="button" data-m="${r}" class="${mode === r ? 'on' : ''}">${RG[r].name} <small>${RG[r].cur}</small></button>`).join('')}<button type="button" data-m="usd" class="${mode === 'usd' ? 'on' : ''}">${codes.length > 1 ? 'Todo en dólares' : 'En dólares'} <small>US$</small></button></div>
+      ${mode === 'usd' ? `<div class="card rates"><h2>Cotización <small>Solo para ver los números en dólares. No cambia ningún precio.</small></h2>
+        <div class="f-row">${codes.includes('eu') ? `<div class="f"><label>1 € equivale a (US$)</label><input id="rEur" type="number" min="0" step="0.0001" value="${esc(cfg.usd_per_eur)}" placeholder="Ej: 1.08"></div>` : ''}
+        ${codes.includes('ar') ? `<div class="f"><label>1 US$ equivale a (pesos)</label><input id="rArs" type="number" min="0" step="0.01" value="${esc(cfg.ars_per_usd)}" placeholder="Ej: 1450"></div>` : ''}</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="btn sm primary" id="rSave">Guardar cotización</button><span class="hint" style="margin:0">Actualizala cuando quieras (por ejemplo, con el dólar MEP o el del banco).</span></div>
+        ${x.missing.length ? `<p class="hint" style="color:var(--warn,#a0661b)">Falta la cotización de ${x.missing.join(' y ')}: esas ventas no se suman.</p>` : ''}</div>` : ''}
+      <div class="stats">
+        <div class="stat"><div class="l">Ventas de hoy</div><div class="v">${x.fmt(x.today.v)}</div><div class="s">${ventas(x.today.c)}</div></div>
+        <div class="stat"><div class="l">Ventas del mes</div><div class="v">${x.fmt(x.month.v)}</div><div class="s">${ventas(x.month.c)}</div></div>
+        <a class="stat ${x.pending ? 'hl' : ''}" href="#/ventas?f=pendiente"><div class="l">Pagos por confirmar</div><div class="v">${x.pending}</div><div class="s">Ver ventas →</div></a>
+        <a class="stat ${x.ship ? 'hl' : ''}" href="#/ventas?f=enviar"><div class="l">Por enviar</div><div class="v">${x.ship}</div><div class="s">Ventas pagadas sin despachar →</div></a>
+      </div>
+      <div class="card"><h2>Facturación últimos 7 días <small>${mode === 'usd' ? 'todo junto, en dólares' : RG[mode].name} · solo ventas pagadas</small></h2>
+        <div class="chart">${x.last7.map(v => `<div class="col"><span class="val">${v.v ? x.fmt(v.v) : ''}</span><div class="bar" style="height:${(v.v / max) * 100}%"></div><span class="d">${new Date(v.d + 'T12:00').toLocaleDateString('es-ES', { weekday: 'short' })}</span></div>`).join('')}</div></div>`;
+    $('#dashTop').querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; localStorage.setItem('jl_dash', mode); draw(); });
+    const rs = $('#rSave'); if (rs) rs.onclick = async () => {
+      const body = {}; if ($('#rEur')) body.usd_per_eur = $('#rEur').value; if ($('#rArs')) body.ars_per_usd = $('#rArs').value;
+      Object.assign(cfg, await api('/api/admin/settings', { method: 'PUT', body })); rate.EUR = Number(cfg.usd_per_eur) || 0; rate.ARS = Number(cfg.ars_per_usd) || 0;
+      toast('Cotización guardada ✓'); draw();
+    };
+  };
   view.innerHTML = `
     <div class="ph"><h1>¡Hola! 👋</h1><div class="actions"><a class="btn primary" href="#/productos/nuevo">+ Agregar producto</a></div></div>
-    <div class="stats">
-      ${stat('Ventas de hoy', 'sales_today')}
-      ${stat('Ventas del mes', 'sales_month')}
-      <a class="stat ${d.pending_payment ? 'hl' : ''}" href="#/ventas?f=pendiente"><div class="l">Pagos por confirmar</div><div class="v">${d.pending_payment}</div><div class="s">Ver ventas →</div></a>
-      <a class="stat ${d.to_ship ? 'hl' : ''}" href="#/ventas?f=enviar"><div class="l">Por enviar</div><div class="v">${d.to_ship}</div><div class="s">Ventas pagadas sin despachar →</div></a>
-    </div>
+    <div id="dashTop"></div>
     <div class="two">
       <div>
-        ${regs.map(chart).join('')}
         <div class="card" style="padding:0"><h2 style="padding:18px 20px 0">Últimas ventas <a href="#/ventas" class="btn sm">Ver todas</a></h2>
           ${d.recent.length ? `<table><tbody>${d.recent.map(o => `<tr class="click" onclick="location.hash='#/ventas/${o.id}'"><td><b>#${o.number}</b> ${REGIONS_ON.length > 1 ? rtag(o.region) : ''}</td><td>${esc(o.customer_name)}</td><td class="num">${money(o.total, o.currency)}</td><td class="hide-m">${o.status === 'cancelada' ? tag(['Cancelada', 'bad']) : tag(PAY[o.payment_status])}</td></tr>`).join('')}</tbody></table>`
             : '<div class="empty"><b>Todavía no hay ventas</b>Cuando alguien compre, la vas a ver acá.</div>'}
@@ -100,6 +126,7 @@ async function dashboard() {
         </div>
       </div>
     </div>`;
+  draw();
 }
 
 // ---------- Productos ----------
@@ -123,9 +150,10 @@ async function products() {
       : `<table><thead><tr><th>Producto</th><th>Stock</th><th>Precio</th><th class="hide-m">Categoría</th><th>Visible</th><th></th></tr></thead><tbody>
       ${rows.map(p => `<tr class="click" data-id="${p.id}">
         <td><div class="pname"><img class="thumb" src="${esc(p.images[0] || '/img/logo.png')}" alt=""><div>${esc(p.name)}${p.featured ? ' <span class="tag neutral">Destacado</span>' : ''}${p.mto_mode === 'yes' || (!p.mto_mode && p.made_to_order) ? ' <span class="tag info">Por encargo</span>' : p.mto_mode === 'no' ? ' <span class="tag neutral">No se encarga</span>' : ''}${p.sku ? `<div class="muted" style="font-size:12px">${esc(p.sku)}</div>` : ''}</div></div></td>
-        <td class="num">${REGIONS_ON.map(r => { const t = r === 'ar' ? p.total_stock_ar : p.total_stock, sells = Number(r === 'ar' ? p.price_ar : p.price) > 0;
+        <td class="num">${REGIONS_ON.map(r => { const t = r === 'ar' ? p.total_stock_ar : p.total_stock, sells = p['show_' + r] !== false && Number(r === 'ar' ? p.price_ar : p.price) > 0;
           return `<div>${REGIONS_ON.length > 1 ? `<small class="muted">${RG[r].code}</small> ` : ''}${!sells ? '<span class="muted">—</span>' : t == null ? '<span class="muted">∞</span>' : t === 0 ? '<span class="tag bad">Sin stock</span>' : t}</div>`; }).join('')}</td>
         <td class="num">${REGIONS_ON.map(r => { const pr = r === 'ar' ? p.price_ar : p.price, cp = r === 'ar' ? p.compare_price_ar : p.compare_price;
+          if (p['show_' + r] === false) return `<div><span class="muted">${REGIONS_ON.length > 1 ? `<small>${RG[r].code}</small> ` : ''}Oculto en ${RG[r].name}</span></div>`;
           return `<div>${Number(pr) > 0 ? money(pr, RG[r].cur) + (cp ? ` <s class="muted">${money(cp, RG[r].cur)}</s>` : '') : `<span class="muted">No se vende en ${RG[r].name}</span>`}</div>`; }).join('')}</td>
         <td class="hide-m">${esc(p.category_name || '—')}</td>
         <td><label class="switch" onclick="event.stopPropagation()"><input type="checkbox" ${p.visible ? 'checked' : ''} data-vis="${p.id}"><span></span></label></td>
@@ -176,8 +204,10 @@ async function productForm(id) {
   let useVariants = st.variants.length > 0;
   const two = REGIONS_ON.length > 1;
   const priceBlock = r => { const pk = r === 'ar' ? 'price_ar' : 'price', ck = r === 'ar' ? 'compare_price_ar' : 'compare_price';
-    return `${two ? `<div style="font-weight:600;margin:${r === REGIONS_ON[0] ? 0 : 14}px 0 8px">${RG[r].name} <span class="muted" style="font-weight:400">(${RG[r].cur})</span></div>` : ''}
-    <div class="f-row">
+    const on = st['show_' + r] !== false;
+    return `${two ? `<div class="rhead ${r === REGIONS_ON[0] ? 'first' : ''}"><b>${RG[r].name} <span class="muted" style="font-weight:400">(${RG[r].cur})</span></b>
+      <label class="rshow"><input type="checkbox" name="show_${r}" ${on ? 'checked' : ''}> Mostrar en la tienda de ${RG[r].name}</label></div>` : ''}
+    <div class="f-row rprices ${on ? '' : 'off'}" data-rp="${r}">
       <div class="f"><label>Precio</label><div class="prefix"><span>${RG[r].sym}</span><input name="${pk}" type="number" min="0" step="0.01" value="${esc(st[pk] ?? '')}" placeholder="${two ? 'Vacío = no se vende acá' : '0'}"></div></div>
       <div class="f"><label>Precio anterior (tachado)</label><div class="prefix"><span>${RG[r].sym}</span><input name="${ck}" type="number" min="0" step="0.01" value="${esc(st[ck] ?? '')}" placeholder="Opcional"></div></div>
     </div>`; };
@@ -195,7 +225,7 @@ async function productForm(id) {
         </div>
         <div class="card"><h2>Precios${two ? ' <small>Cargá cada precio a mano: no se convierten solos</small>' : ''}</h2>
           ${REGIONS_ON.map(priceBlock).join('')}
-          <div class="hint">${two ? 'Si dejás vacío el precio de una región, el producto no se muestra en esa región. ' : ''}Con precio anterior, el producto aparece en "Sale".</div>
+          <div class="hint">${two ? 'Destildá una región para que el producto no aparezca ahí (el precio queda guardado). ' : ''}Con precio anterior, el producto aparece en "Sale".</div>
         </div>
         <div class="card"><h2>Talles y stock</h2>
           <div class="check"><div><b>¿Tiene talles o colores?</b><div class="muted" style="font-size:13px">Ej: talles S, M, L · colores Arena, Cacao</div></div><label class="switch"><input type="checkbox" id="useVar" ${useVariants ? 'checked' : ''}><span></span></label></div>
@@ -309,17 +339,21 @@ async function productForm(id) {
   $('#mtoMode').onchange = e => { $('#mtoDays').style.display = e.target.value === 'yes' ? '' : 'none'; };
   drawStock();
 
+  view.querySelectorAll('.rshow input').forEach(c => c.onchange = () => view.querySelector(`[data-rp="${c.name.slice(5)}"]`).classList.toggle('off', !c.checked));
   $('#pf').onsubmit = async e => {
     e.preventDefault();
     const f = e.target.elements;
     if (!f.name.value.trim()) { toast('Poné un nombre al producto'); f.name.focus(); return; }
     const val = k => (f[k] ? f[k].value : (st[k] ?? ''));
     if (useVariants) { document.activeElement && document.activeElement.blur(); rebuild(); if (!st.variants.length) { toast('Agregá al menos un talle o un color'); return; } }
-    if (!REGIONS_ON.some(r => Number(val(r === 'ar' ? 'price_ar' : 'price')) > 0)) { toast('Poné el precio'); (f.price || f.price_ar).focus(); return; }
+    const shown = r => !f['show_' + r] || f['show_' + r].checked;
+    if (!REGIONS_ON.some(shown)) { toast('Marcá al menos una región donde mostrar el producto'); return; }
+    for (const r of REGIONS_ON) if (shown(r) && !(Number(val(r === 'ar' ? 'price_ar' : 'price')) > 0)) { toast(`Poné el precio para ${RG[r].name} (o destildá esa región)`); f[r === 'ar' ? 'price_ar' : 'price'].focus(); return; }
     for (const r of REGIONS_ON) { const pr = val(r === 'ar' ? 'price_ar' : 'price'), cp = val(r === 'ar' ? 'compare_price_ar' : 'compare_price');
       if (cp && Number(cp) <= Number(pr)) { toast(`El precio anterior (${RG[r].name}) tiene que ser mayor al precio`); return; } }
     const body = {
       name: f.name.value, description: f.description.value, price: val('price'), compare_price: val('compare_price'), price_ar: val('price_ar'), compare_price_ar: val('compare_price_ar'),
+      show_eu: f.show_eu ? f.show_eu.checked : st.show_eu !== false, show_ar: f.show_ar ? f.show_ar.checked : st.show_ar !== false,
       category_id: f.category_id.value, sku: f.sku.value, visible: f.visible.checked, featured: f.featured.checked, mto_mode: f.mto_mode.value, mto_days: f.mto_days.value,
       images: st.images, variants: useVariants ? st.variants : [], colors: useVariants ? st.colors.filter(c => c.name.trim()) : [], stock: useVariants ? null : st.stock, stock_ar: useVariants ? null : st.stock_ar,
     };
