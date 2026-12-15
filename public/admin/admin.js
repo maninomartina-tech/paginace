@@ -198,7 +198,7 @@ function resizeImage(file, max = 1600) {
 async function productForm(id) {
   const isNew = id === 'nuevo';
   setNav('productos', `<a href="#/productos">Productos</a> / ${isNew ? 'Nuevo producto' : 'Editar producto'}`);
-  const [p, cats, cfg] = await Promise.all([isNew ? Promise.resolve(null) : api('/api/admin/products/' + id), api('/api/admin/categories'), api('/api/admin/settings')]);
+  const [p, cats, cfg, promos] = await Promise.all([isNew ? Promise.resolve(null) : api('/api/admin/products/' + id), api('/api/admin/categories'), api('/api/admin/settings'), api('/api/admin/promos')]);
   const MTO_GENERAL = cfg.mto_all === '1' ? `se puede encargar, demora ${esc(cfg.mto_days || '—')} + envío` : 'no se encarga (muestra "Sin stock")';
   const st = p ? JSON.parse(JSON.stringify(p)) : { name: '', description: '', price: '', compare_price: '', price_ar: '', compare_price_ar: '', category_id: '', images: [], variants: [], stock: '', stock_ar: '', colors: [], sku: '', mto_mode: 'default', mto_days: '', visible: true, featured: false };
   let useVariants = st.variants.length > 0;
@@ -245,6 +245,12 @@ async function productForm(id) {
         <div class="card"><h2>Categoría</h2>
           <div class="f"><select name="category_id"><option value="">Sin categoría</option>${catTree(cats).map(c => `<option value="${c.id}" ${c.id == st.category_id ? 'selected' : ''}>${esc(catLabel(cats, c))}</option>`).join('')}</select>
           <div class="hint"><a href="#/categorias" style="text-decoration:underline">Administrar categorías</a></div></div>
+        </div>
+        <div class="card"><h2>Promociones</h2>
+          ${promos.filter(x => x.scope === 'products').map(x => `<label class="pcheck"><input type="checkbox" name="promo_ids" value="${x.id}" ${!isNew && x.product_ids.includes(Number(id)) ? 'checked' : ''}> <span><b>${esc(x.name)}</b> <span class="muted">${promoKind(x)}${x.active ? '' : ' · pausada'}</span></span></label>`).join('')}
+          ${promos.filter(x => x.scope !== 'products').map(x => `<div class="hint" style="margin:6px 0">• <b>${esc(x.name)}</b> (${promoKind(x)}) ${x.scope === 'all' ? 'aplica a toda la tienda' : `aplica a: ${esc(x.category_ids.map(c => (cats.find(k => k.id === c) || {}).name).filter(Boolean).join(', '))}`}${x.active ? '' : ' · pausada'}</div>`).join('')}
+          ${promos.length ? '' : '<div class="hint">Todavía no hay promociones.</div>'}
+          <div class="hint" style="margin-top:8px"><a href="#/promos/nueva" style="text-decoration:underline">Crear una promoción</a></div>
         </div>
       </div>
       <div class="savebar" style="grid-column:1/-1">
@@ -355,6 +361,7 @@ async function productForm(id) {
       name: f.name.value, description: f.description.value, price: val('price'), compare_price: val('compare_price'), price_ar: val('price_ar'), compare_price_ar: val('compare_price_ar'),
       show_eu: f.show_eu ? f.show_eu.checked : st.show_eu !== false, show_ar: f.show_ar ? f.show_ar.checked : st.show_ar !== false,
       category_id: f.category_id.value, sku: f.sku.value, visible: f.visible.checked, featured: f.featured.checked, mto_mode: f.mto_mode.value, mto_days: f.mto_days.value,
+      promo_ids: [...document.querySelectorAll('#pf [name=promo_ids]:checked')].map(x => Number(x.value)),
       images: st.images, variants: useVariants ? st.variants : [], colors: useVariants ? st.colors.filter(c => c.name.trim()) : [], stock: useVariants ? null : st.stock, stock_ar: useVariants ? null : st.stock_ar,
     };
     $('#saveBtn').disabled = true;
@@ -452,6 +459,99 @@ async function giftcards() {
   });
 }
 
+// ---------- Promociones ----------
+const promoKind = x => x.type === '2x1' ? '2x1' : `${x.value}% de descuento`;
+const promoScope = (x, cats, prods) => x.scope === 'all' ? 'Toda la tienda'
+  : x.scope === 'categories' ? x.category_ids.map(c => (cats.find(k => k.id === c) || {}).name).filter(Boolean).join(', ')
+  : `${x.product_ids.length} prenda${x.product_ids.length === 1 ? '' : 's'}: ` + x.product_ids.map(pid => (prods.find(k => k.id === pid) || {}).name).filter(Boolean).slice(0, 3).join(', ') + (x.product_ids.length > 3 ? '…' : '');
+const promoWhen = x => {
+  const t = new Date().toISOString().slice(0, 10);
+  if (!x.active) return ['Pausada', 'neutral'];
+  if (x.ends && x.ends < t) return ['Terminada', 'neutral'];
+  if (x.starts && x.starts > t) return ['Programada', 'warn'];
+  return ['Activa', 'ok'];
+};
+async function promos() {
+  setNav('promos', 'Promociones');
+  const [list, cats, prods] = await Promise.all([api('/api/admin/promos'), api('/api/admin/categories'), api('/api/admin/products')]);
+  view.innerHTML = `<div class="ph"><h1>Promociones</h1><a class="btn primary" href="#/promos/nueva">+ Nueva promoción</a></div>
+    <div class="card"><div class="hint" style="margin:0">Un <b>descuento %</b> baja el precio y se ve tachado en la tienda. En el <b>2x1</b>, llevando 2 prendas de la promo se cobra siempre la más cara y la otra sale gratis (con 4 prendas, se pagan las 2 más caras). Si a una prenda le tocan dos promos, gana el % más alto; no se acumulan.</div></div>
+    <div class="tablewrap"><table><thead><tr><th>Promoción</th><th>Tipo</th><th class="hide-m">Aplica a</th>${REGIONS_ON.length > 1 ? '<th class="hide-m">Región</th>' : ''}<th>Estado</th><th></th></tr></thead><tbody>
+    ${list.map(x => `<tr class="click" data-open="${x.id}"><td><b>${esc(x.name)}</b>${x.starts || x.ends ? `<div class="muted" style="font-size:12px">${x.starts ? 'Desde ' + x.starts : ''}${x.starts && x.ends ? ' · ' : ''}${x.ends ? 'Hasta ' + x.ends : ''}</div>` : ''}</td>
+      <td>${promoKind(x)}</td><td class="hide-m">${esc(promoScope(x, cats, prods))}</td>
+      ${REGIONS_ON.length > 1 ? `<td class="hide-m">${x.region === 'all' ? 'Las dos' : RG[x.region].name}</td>` : ''}
+      <td>${tag(promoWhen(x))}</td>
+      <td style="text-align:right;white-space:nowrap"><label class="switch" title="Activar o pausar" onclick="event.stopPropagation()"><input type="checkbox" data-act="${x.id}" ${x.active ? 'checked' : ''}><span></span></label></td></tr>`).join('')}
+    </tbody></table>${list.length ? '' : '<div class="empty">Todavía no hay promociones. Creá la primera con “Nueva promoción”.</div>'}</div>`;
+  view.querySelectorAll('[data-open]').forEach(r => r.onclick = () => { location.hash = '#/promos/' + r.dataset.open; });
+  view.querySelectorAll('[data-act]').forEach(c => c.onchange = async () => { await api('/api/admin/promos/' + c.dataset.act, { method: 'PATCH', body: { active: c.checked } }); toast(c.checked ? 'Promoción activada' : 'Promoción pausada'); promos(); });
+}
+async function promoForm(id) {
+  const isNew = id === 'nueva';
+  setNav('promos', `<a href="#/promos">Promociones</a> / ${isNew ? 'Nueva' : 'Editar'}`);
+  const [x, cats, prods] = await Promise.all([isNew ? Promise.resolve(null) : api('/api/admin/promos/' + id), api('/api/admin/categories'), api('/api/admin/products')]);
+  const st = x || { name: '', type: 'pct', value: 20, scope: 'all', category_ids: [], product_ids: [], region: 'all', starts: '', ends: '', active: true };
+  view.innerHTML = `<div class="ph"><h1>${isNew ? 'Nueva promoción' : esc(st.name)}</h1></div>
+    <form id="prf" class="form" novalidate>
+      <div>
+        <div class="card"><h2>Tipo de promoción</h2>
+          <div class="seg" id="ptype"><button type="button" data-t="pct">Descuento %</button><button type="button" data-t="2x1">2x1</button></div>
+          <div class="f-row" style="margin-top:14px">
+            <div class="f" id="pvalWrap"><label>Porcentaje de descuento</label><input name="value" type="number" min="1" max="90" value="${st.value || 20}"></div>
+            <div class="f"><label>Nombre que ve la clienta</label><input name="name" maxlength="60" value="${esc(st.name)}" placeholder="Ej: Hot Sale, Navidad, 2x1 Tops"></div>
+          </div>
+          <div class="hint" id="ptypeHint"></div>
+        </div>
+        <div class="card"><h2>¿Qué entra en la promo?</h2>
+          <div class="seg" id="pscope"><button type="button" data-s="all">Toda la tienda</button><button type="button" data-s="categories">Por sección</button><button type="button" data-s="products">Prenda por prenda</button></div>
+          <div id="pcats" style="margin-top:14px">${catTree(cats).map(c => `<label class="pcheck"><input type="checkbox" name="category_ids" value="${c.id}" ${st.category_ids.includes(c.id) ? 'checked' : ''}> <span>${esc(catLabel(cats, c))}</span></label>`).join('')}
+            <div class="hint">Si elegís una sección principal (por ejemplo Colección 2026), entran también todas sus subsecciones.</div></div>
+          <div id="pprods" style="margin-top:14px"><input id="pq" placeholder="Buscar prenda…" style="margin-bottom:10px">
+            <div class="plist">${prods.map(p => `<label class="pcheck" data-n="${esc(p.name.toLowerCase())}"><input type="checkbox" name="product_ids" value="${p.id}" ${st.product_ids.includes(p.id) ? 'checked' : ''}> ${p.images && p.images[0] ? `<img src="${esc(p.images[0])}" alt="">` : ''}<span>${esc(p.name)}<br><span class="muted" style="font-size:12px">${esc(p.category_name || 'Sin categoría')}</span></span></label>`).join('')}</div>
+            <div class="hint">También podés sumar una prenda desde su ficha, en el recuadro “Promociones”.</div></div>
+        </div>
+      </div>
+      <div>
+        <div class="card"><h2>Cuándo y dónde</h2>
+          <div class="check"><span>Activa</span><label class="switch"><input type="checkbox" name="active" ${st.active ? 'checked' : ''}><span></span></label></div>
+          ${REGIONS_ON.length > 1 ? `<div class="f" style="margin-top:12px"><label>Región</label><select name="region"><option value="all" ${st.region === 'all' ? 'selected' : ''}>Argentina y Europa</option>${REGIONS_ON.map(r => `<option value="${r}" ${st.region === r ? 'selected' : ''}>Solo ${RG[r].name}</option>`).join('')}</select></div>` : `<input type="hidden" name="region" value="all">`}
+          <div class="f-row" style="margin-top:12px"><div class="f"><label>Desde (opcional)</label><input type="date" name="starts" value="${esc(st.starts)}"></div><div class="f"><label>Hasta (opcional)</label><input type="date" name="ends" value="${esc(st.ends)}"></div></div>
+          <div class="hint">Sin fechas, dura hasta que la pauses. Con fechas, arranca y termina sola.</div>
+        </div>
+      </div>
+      <div class="savebar" style="grid-column:1/-1">
+        ${isNew ? '' : '<button type="button" class="btn danger" id="pdel" style="margin-right:auto">Borrar</button>'}
+        <a class="btn" href="#/promos">Cancelar</a>
+        <button class="btn primary" id="psave">${isNew ? 'Crear promoción' : 'Guardar cambios'}</button>
+      </div>
+    </form>`;
+  const f = $('#prf');
+  const draw = () => {
+    $('#ptype').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === st.type));
+    $('#pscope').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === st.scope));
+    $('#pvalWrap').style.display = st.type === 'pct' ? '' : 'none';
+    $('#ptypeHint').innerHTML = st.type === '2x1' ? 'Llevando 2 prendas de la promo, se cobra la más cara y la más barata sale gratis. Con 3, se paga la más cara y la tercera; con 4, las 2 más caras.' : 'El precio baja en la tienda y se muestra el precio original tachado.';
+    $('#pcats').style.display = st.scope === 'categories' ? '' : 'none';
+    $('#pprods').style.display = st.scope === 'products' ? '' : 'none';
+  };
+  $('#ptype').querySelectorAll('button').forEach(b => b.onclick = () => { st.type = b.dataset.t; draw(); });
+  $('#pscope').querySelectorAll('button').forEach(b => b.onclick = () => { st.scope = b.dataset.s; draw(); });
+  $('#pq').oninput = () => { const q = $('#pq').value.trim().toLowerCase(); view.querySelectorAll('.plist .pcheck').forEach(l => { l.style.display = !q || l.dataset.n.includes(q) ? '' : 'none'; }); };
+  draw();
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const el = f.elements, ids = n => [...f.querySelectorAll(`[name=${n}]:checked`)].map(i => Number(i.value));
+    const body = { name: el.name.value, type: st.type, value: el.value.value, scope: st.scope, category_ids: ids('category_ids'), product_ids: ids('product_ids'), region: el.region.value, starts: el.starts.value, ends: el.ends.value, active: el.active.checked };
+    $('#psave').disabled = true;
+    try { await api('/api/admin/promos' + (isNew ? '' : '/' + id), { method: isNew ? 'POST' : 'PUT', body }); toast(isNew ? 'Promoción creada ✓' : 'Cambios guardados ✓'); location.hash = '#/promos'; }
+    catch (ex) { toast(ex.message); $('#psave').disabled = false; }
+  };
+  if ($('#pdel')) $('#pdel').onclick = async () => {
+    if (!await confirmBox('¿Borrar la promoción?', 'Deja de aplicarse en la tienda. Las ventas ya hechas no cambian.', 'Borrar', true)) return;
+    await api('/api/admin/promos/' + id, { method: 'DELETE' }); toast('Promoción borrada'); location.hash = '#/promos';
+  };
+}
+
 // ---------- Ventas ----------
 async function orders() {
   setNav('ventas', 'Ventas');
@@ -515,9 +615,10 @@ async function orderDetail(id) {
     <div class="two">
       <div>
         <div class="card order-items"><h2>Productos</h2>
-          ${o.items.map(i => `<div class="it">${i.gift ? '<div class="thumb gthumb">GIFT</div>' : `<img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt="">`}<div>${esc(i.name)}${i.gift ? `<div style="margin:4px 0"><b style="font-family:ui-monospace,monospace">${esc(i.gift_code)}</b> ${o.payment_status === 'pagado' && !cancelled ? tag(['Activa', 'ok']) : cancelled ? tag(['Anulada', 'bad']) : tag(['Se activa al marcar el pago', 'warn'])}</div>${i.gift_to ? `<div class="muted" style="font-size:13px">Para: ${esc(i.gift_to)}${i.gift_email ? ' · ' + esc(i.gift_email) : ''}</div>` : ''}${i.gift_message ? `<div class="muted" style="font-size:13px">Mensaje: “${esc(i.gift_message)}”</div>` : ''}` : ''}${i.variant ? `<div class="muted" style="font-size:13px">${i.variant.includes(' / ') ? 'Color / talle' : 'Variante'}: ${esc(i.variant)}</div>` : ''}${i.made_to_order ? `<div style="margin:3px 0"><span class="tag warn">Por encargo${i.mto_days ? ' · ' + esc(i.mto_days) : ''}</span></div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
+          ${o.items.map(i => `<div class="it">${i.gift ? '<div class="thumb gthumb">GIFT</div>' : `<img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt="">`}<div>${esc(i.name)}${i.promo ? ` <span class="tag info">${esc(i.promo)}${i.list_price ? ` · antes ${m(i.list_price)}` : ''}</span>` : ''}${i.gift ? `<div style="margin:4px 0"><b style="font-family:ui-monospace,monospace">${esc(i.gift_code)}</b> ${o.payment_status === 'pagado' && !cancelled ? tag(['Activa', 'ok']) : cancelled ? tag(['Anulada', 'bad']) : tag(['Se activa al marcar el pago', 'warn'])}</div>${i.gift_to ? `<div class="muted" style="font-size:13px">Para: ${esc(i.gift_to)}${i.gift_email ? ' · ' + esc(i.gift_email) : ''}</div>` : ''}${i.gift_message ? `<div class="muted" style="font-size:13px">Mensaje: “${esc(i.gift_message)}”</div>` : ''}` : ''}${i.variant ? `<div class="muted" style="font-size:13px">${i.variant.includes(' / ') ? 'Color / talle' : 'Variante'}: ${esc(i.variant)}</div>` : ''}${i.made_to_order ? `<div style="margin:3px 0"><span class="tag warn">Por encargo${i.mto_days ? ' · ' + esc(i.mto_days) : ''}</span></div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
           <div style="margin-top:12px">
             <div class="kv"><span class="muted">Subtotal</span><span class="num">${m(o.subtotal)}</span></div>
+            ${(o.promo_lines || []).map(l => `<div class="kv"><span class="muted">Promo ${esc(l.name)}</span><span class="num">−${m(l.amount)}</span></div>`).join('')}
             ${o.discount ? `<div class="kv"><span class="muted">Descuento transferencia</span><span class="num">−${m(o.discount)}</span></div>` : ''}
             ${o.shipping_method === 'digital' ? '' : `<div class="kv"><span class="muted">Envío</span><span class="num">${o.shipping_cost ? m(o.shipping_cost) : 'Gratis'}</span></div>`}
             ${o.gift_applied ? `<div class="kv"><span class="muted">Pagado con gift card ${esc(o.gift_code)}</span><span class="num">−${m(o.gift_applied)}</span></div>` : ''}
@@ -771,6 +872,8 @@ async function route() {
     else if (a === 'ventas') { await orders(); const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q'); if (q) { $('#q').value = q; $('#q').oninput(); } }
     else if (a === 'clientes') await customers();
     else if (a === 'giftcards') await giftcards();
+    else if (a === 'promos' && b) await promoForm(b);
+    else if (a === 'promos') await promos();
     else if (a === 'configuracion') await settings();
     else await dashboard();
   } catch (ex) { if (ex.message !== 'Sesión vencida') view.innerHTML = `<div class="empty"><b>Ups</b>${esc(ex.message)}</div>`; }

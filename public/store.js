@@ -47,8 +47,22 @@ function addToCart(p, variant, qty = 1) {
 }
 const itemMto = i => i.mto && i.stock != null && i.qty > i.stock;
 const cartSubtotal = () => cart.reduce((a, i) => a + i.price * i.qty, 0);
-// Subtotal de lo que se envía (las gift cards son digitales: no suman para el envío gratis)
-const physicalSubtotal = () => cart.filter(i => !i.gift).reduce((a, i) => a + i.price * i.qty, 0);
+// 2x1 (misma cuenta que el servidor): por promo, unidades de mayor a menor precio; se regala cada segunda
+function promoLines() {
+  const g = {};
+  for (const i of cart) {
+    if (i.gift) continue;
+    const p = PRODUCTS.find(p => p.id === i.product_id), pr = p && p.promo;
+    if (!pr || pr.type !== '2x1') continue;
+    const x = g[pr.id] = g[pr.id] || { name: pr.name, prices: [] };
+    for (let k = 0; k < i.qty; k++) x.prices.push(i.price);
+  }
+  return Object.values(g).map(x => ({ name: x.name, amount: Math.round(x.prices.sort((a, b) => b - a).filter((_, i) => i % 2 === 1).reduce((a, b) => a + b, 0) * 100) / 100 })).filter(x => x.amount > 0);
+}
+const promoDiscount = () => promoLines().reduce((a, l) => a + l.amount, 0);
+const promoRows = () => promoLines().map(l => `<div class="row" style="color:var(--oliva)"><span>Promo ${esc(l.name)}</span><span>−${money(l.amount)}</span></div>`).join('');
+// Subtotal de lo que se envía, ya con el 2x1 (las gift cards son digitales: no suman para el envío gratis)
+const physicalSubtotal = () => cart.filter(i => !i.gift).reduce((a, i) => a + i.price * i.qty, 0) - promoDiscount();
 const cartDigital = () => cart.length > 0 && cart.every(i => i.gift);
 const giftThumb = (amount, cls = '') => `<div class="gc-mini ${cls}" aria-hidden="true"><span>Juana Love</span><b>${money(amount)}</b></div>`;
 
@@ -72,7 +86,9 @@ function renderCart() {
   const missing = cartDigital() ? '' : free && phys < free ? `<p class="muted" style="margin-bottom:10px">Te faltan ${money(free - phys)} para el envío gratis.</p>` : free ? `<p style="margin-bottom:10px;color:var(--oliva)">${T('¡Tenés envío gratis!', '¡Tienes envío gratis!')}</p>` : '';
   $('#cartFoot').innerHTML = `${missing}
     ${cartDigital() ? '' : `<div class="row"><span>Envío</span><span class="muted">Se calcula en el checkout</span></div>`}
-    <div class="row total"><span>Subtotal</span><span class="price">${money(sub)}</span></div>
+    ${promoRows()}
+    <div class="row total"><span>Subtotal</span><span class="price">${money(sub - promoDiscount())}</span></div>
+    ${(() => { const n = cart.filter(i => !i.gift && (PRODUCTS.find(p => p.id === i.product_id) || {}).promo?.type === '2x1').reduce((a, i) => a + i.qty, 0); return n % 2 === 1 ? `<p class="muted" style="margin:-4px 0 12px;font-size:13px">${T('Sumá otra prenda de la promo 2x1 y la más barata te sale gratis.', 'Añade otra prenda de la promo 2x1 y la más barata te sale gratis.')}</p>` : ''; })()}
     <a href="#/checkout" class="btn block" onclick="closeCart()">Finalizar compra</a>`;
 }
 window.chQty = (idx, d) => {
@@ -114,7 +130,7 @@ function card(p) {
     : `<div class="quick"><button onclick="event.preventDefault();quickAdd(${p.id})">Añadir rápido</button></div>`);
   return `<a class="card" href="#/producto/${esc(p.slug)}">
     <div class="card-img">
-      ${out ? '<span class="badge out">Sin stock</span>' : encargo ? '<span class="badge mto">Por encargo</span>' : sale ? '<span class="badge">Sale</span>' : ''}
+      ${out ? '<span class="badge out">Sin stock</span>' : encargo ? '<span class="badge mto">Por encargo</span>' : p.promo && p.promo.type === '2x1' ? '<span class="badge promo">2x1</span>' : p.promo ? `<span class="badge promo">-${p.promo.pct}%</span>` : sale ? '<span class="badge">Sale</span>' : ''}
       <img src="${esc(p.images[0] || '/img/logo.png')}" alt="${esc(p.name)}" loading="lazy">
       ${p.images[1] ? `<img class="alt" src="${esc(p.images[1])}" alt="" loading="lazy">` : ''}
       ${quick}
@@ -499,7 +515,7 @@ function catalog(catSlug) {
   const sort = params.get('orden') || 'destacados';
   const q = (params.get('q') || '').toLowerCase();
   const onlySale = catSlug === 'sale';
-  let list = PRODUCTS.filter(p => (!cat || inCat(p, cat)) && (!onlySale || (p.compare_price > p.price)) && (!q || p.name.toLowerCase().includes(q) || (p.category_name || '').toLowerCase().includes(q)));
+  let list = PRODUCTS.filter(p => (!cat || inCat(p, cat)) && (!onlySale || (p.compare_price > p.price) || !!p.promo) && (!q || p.name.toLowerCase().includes(q) || (p.category_name || '').toLowerCase().includes(q)));
   if (newIn) list = list.slice().sort((a, b) => b.id - a.id).slice(0, NEW_IN);
   if (sort === 'menor') list.sort((a, b) => a.price - b.price);
   if (sort === 'mayor') list.sort((a, b) => b.price - a.price);
@@ -563,6 +579,7 @@ async function product(slug) {
       <div><h1>${esc(p.name)}</h1>${p.category_name ? `<div class="cat">${esc(p.category_name)}</div>` : ''}</div>
       <div class="pinfo">
         ${priceHtml(p)}
+        ${p.promo ? `<div class="promo-note"><b>${esc(p.promo.name)}</b> · ${p.promo.type === '2x1' ? T('Llevá 2 prendas de la promo y la más barata te sale gratis.', 'Lleva 2 prendas de la promo y la más barata te sale gratis.') : T(`${p.promo.pct}% de descuento ya aplicado.`, `${p.promo.pct}% de descuento ya aplicado.`)}</div>` : ''}
         ${disc && (STORE.payments || []).includes('transferencia') ? `<div class="transfer">${money(p.price * (1 - disc / 100))} pagando por transferencia (-${disc}%)</div>` : ''}
         <div class="desc">${esc(p.description)}</div>
         <div id="opts"></div>
@@ -747,17 +764,18 @@ function checkout() {
   for (const [k, v] of Object.entries(saved)) if (f.elements[k] && f.elements[k].type !== 'radio' && f.elements[k].type !== 'checkbox') f.elements[k].value = v;
   const calc = () => {
     if (pay === 'efectivo' && ship !== 'recogida') pay = pays.find(m => m !== 'efectivo');
-    const sub = cartSubtotal(), phys = physicalSubtotal();
+    const sub = cartSubtotal(), pd = promoDiscount(), phys = physicalSubtotal();
     const free = Number(s.free_shipping_from || 0);
     const shipCost = ship === 'envio' ? (free && phys >= free ? 0 : Number(s.shipping_cost || 0)) : 0;
     let d = pay === 'transferencia' ? Math.round(phys * disc) / 100 : 0;
     // misma cuenta que el servidor: si la gift card cubre todo, no hay descuento ni pago
     let ga = 0;
-    if (gift) { if (gift.balance >= sub + shipCost) { d = 0; ga = sub + shipCost; } else ga = Math.min(gift.balance, sub - d + shipCost); }
-    const total = Math.max(0, Math.round((sub - d + shipCost - ga) * 100) / 100);
+    if (gift) { if (gift.balance >= sub - pd + shipCost) { d = 0; ga = sub - pd + shipCost; } else ga = Math.min(gift.balance, sub - pd - d + shipCost); }
+    const total = Math.max(0, Math.round((sub - pd - d + shipCost - ga) * 100) / 100);
     covered = !!gift && total === 0;
     $('#shipPrice').textContent = free && phys >= free ? 'Gratis' : money(s.shipping_cost);
     $('#totals').innerHTML = `<div class="row"><span>Subtotal</span><span class="price">${money(sub)}</span></div>
+      ${promoRows()}
       ${d ? `<div class="row" style="color:var(--oliva)"><span>Descuento transferencia</span><span>−${money(d)}</span></div>` : ''}
       ${digital ? '' : `<div class="row"><span>Envío</span><span>${shipCost ? money(shipCost) : 'Gratis'}</span></div>`}
       ${ga ? `<div class="row" style="color:var(--oliva)"><span>Gift card ${esc(gift.code)}</span><span>−${money(ga)}</span></div>` : ''}
@@ -1070,7 +1088,7 @@ function notFound() { app.innerHTML = `<div class="done"><h1>No encontrado</h1><
 const topCats = () => STORE.categories.filter(c => !c.parent_id);
 const childCats = id => STORE.categories.filter(c => c.parent_id === id);
 const inCat = (p, c) => p.category_slug === c.slug || p.category_parent_slug === c.slug;
-const hasSale = () => PRODUCTS.some(p => p.compare_price > p.price);
+const hasSale = () => PRODUCTS.some(p => p.compare_price > p.price || p.promo);
 const giftOn = () => (STORE.settings.gift_amounts || []).length > 0;
 const NEW_IN = 12; // New In: los últimos productos cargados
 function menuLinks() {
@@ -1145,8 +1163,10 @@ function localize(list) {
   const a = REGION === 'ar';
   return list.filter(p => p['sells_' + REGION]).map(p => ({
     ...p,
-    price: a ? p.price_ar : p.price,
-    compare_price: a ? p.compare_price_ar : p.compare_price,
+    price: a ? p.promo_price_ar ?? p.price_ar : p.promo_price_eu ?? p.price,
+    // con % de descuento, el precio original queda tachado
+    compare_price: (p['promo_' + REGION] || {}).type === 'pct' ? Math.max(Number(a ? p.compare_price_ar : p.compare_price) || 0, a ? p.price_ar : p.price) : (a ? p.compare_price_ar : p.compare_price),
+    promo: p['promo_' + REGION] || null,
     stock: a ? p.stock_ar : p.stock,
     variants: p.variants.map(v => ({ name: v.name, color: v.color || '', size: v.size ?? (v.color ? '' : v.name), stock: a ? v.stock_ar : v.stock })),
     available: p['available_' + REGION],

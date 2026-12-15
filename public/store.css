@@ -438,3 +438,7 @@ body.home .header.clear .searchbar { color: var(--tinta); }
 .wa-float:hover .wa-tip { opacity: 1; transform: translate(0, -50%); }
 body:has(.drawer.show) .wa-float, body:has(.mobile-nav.show) .wa-float { opacity: 0; pointer-events: none; }
 @media (max-width: 900px) { .wa-float { right: 16px; bottom: 16px; width: 52px; height: 52px; } }
+
+/* ---------- Promociones ---------- */
+.badge.promo { background: var(--cacao); color: #fff; }
+.promo-note { margin: 10px 0 4px; padding: 10px 12px; background: var(--arena); border-left: 3px solid var(--cacao); font-size: 14px; line-height: 1.5; }
