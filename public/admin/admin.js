@@ -673,18 +673,52 @@ async function orderDetail(id) {
 // ---------- Clientes ----------
 async function customers() {
   setNav('clientes', 'Clientes');
-  const list = await api('/api/admin/customers');
-  view.innerHTML = `<div class="ph"><h1>Clientes</h1></div><div class="tablewrap">
-    <div class="filters"><input id="q" placeholder="Buscar cliente"></div><div id="clist"></div></div>`;
-  const draw = () => {
-    const q = $('#q').value.toLowerCase();
-    const rows = list.filter(c => !q || [c.name, c.email, c.phone].join(' ').toLowerCase().includes(q));
-    $('#clist').innerHTML = rows.length ? `<table><thead><tr><th>Nombre</th><th class="hide-m">Contacto</th><th class="hide-m">Ubicación</th><th>Compras</th><th>Total gastado</th></tr></thead><tbody>
-      ${rows.map(c => `<tr class="click" onclick="location.hash='#/ventas?q=${encodeURIComponent(c.email)}'"><td><b>${esc(c.name)}</b><div class="muted" style="font-size:12px">Última: ${fdate(c.last_order, c.region)}</div></td>
-      <td class="hide-m">${esc(c.email)}<div class="muted" style="font-size:12px">${esc(c.phone)}</div></td><td class="hide-m">${esc([c.city, c.province].filter(Boolean).join(', ') || '—')}</td><td>${c.orders}</td><td class="num">${Object.entries(c.spent).map(([cur, v]) => money(v, cur)).join('<br>') || '—'}</td></tr>`).join('')}</tbody></table>`
-      : `<div class="empty"><b>${list.length ? 'Sin resultados' : 'Todavía no hay clientes'}</b>${list.length ? '' : 'Se crean automáticamente con cada compra.'}</div>`;
+  let list = await api('/api/admin/customers');
+  view.innerHTML = `<div class="ph"><h1>Clientes</h1></div>
+    <div class="card" style="margin-bottom:16px"><h2>Contactos para promos <small>Solo quienes aceptaron recibir novedades al comprar</small></h2>
+      <div class="filters" style="padding:0;border:0;flex-wrap:wrap;gap:8px">
+        <select id="creg"><option value="">Todas las regiones</option><option value="ar">Argentina</option><option value="eu">Europa</option></select>
+        <label style="display:inline-flex;align-items:center;gap:8px;font-size:14px;cursor:pointer"><input type="checkbox" id="conly" checked style="width:auto"> Solo quienes aceptan promos</label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+        <button class="btn" id="cpEmails">Copiar emails</button><button class="btn" id="cpPhones">Copiar teléfonos</button><button class="btn ghost" id="cpCsv">Descargar Excel (CSV)</button>
+      </div>
+      <div class="hint" id="ccount" style="margin-top:8px"></div>
+      <div class="hint">Pegá los emails en <b>CCO</b> (copia oculta), nunca en "Para", así nadie ve los mails de las demás. Incluí siempre "Si no querés recibir más mensajes, respondé BAJA".</div>
+    </div>
+    <div class="tablewrap"><div class="filters"><input id="q" placeholder="Buscar cliente"></div><div id="clist"></div></div>`;
+  const sel = () => {
+    const q = $('#q').value.toLowerCase(), r = $('#creg').value, only = $('#conly').checked;
+    return list.filter(c => (!q || [c.name, c.email, c.phone].join(' ').toLowerCase().includes(q)) && (!r || c.region === r) && (!only || c.marketing));
   };
-  $('#q').oninput = draw; draw();
+  const phone = (c) => { const d = String(c.phone || '').replace(/[^\d+]/g, ''); return d; };
+  const copy = async (txt, msg) => { if (!txt) return toast('No hay contactos para copiar'); try { await navigator.clipboard.writeText(txt); toast(msg); } catch { prompt('Copiá esto:', txt); } };
+  const draw = () => {
+    const rows = sel(); const ok = rows.filter(c => c.marketing).length;
+    $('#ccount').textContent = `${rows.length} cliente${rows.length === 1 ? '' : 's'} en la lista · ${ok} aceptan promos`;
+    $('#clist').innerHTML = rows.length ? `<table><thead><tr><th>Nombre</th><th class="hide-m">Contacto</th><th class="hide-m">Ubicación</th><th>Compras</th><th>Total gastado</th><th>Promos</th></tr></thead><tbody>
+      ${rows.map(c => `<tr class="click" data-mail="${esc(c.email)}"><td><b>${esc(c.name)}</b><div class="muted" style="font-size:12px">Última: ${fdate(c.last_order, c.region)}</div></td>
+      <td class="hide-m">${esc(c.email)}<div class="muted" style="font-size:12px">${esc(c.phone)}</div></td><td class="hide-m">${esc([c.city, c.province].filter(Boolean).join(', ') || '—')}</td><td>${c.orders}</td><td class="num">${Object.entries(c.spent).map(([cur, v]) => money(v, cur)).join('<br>') || '—'}</td>
+      <td>${c.marketing ? `<span class="tag ok">Sí</span> <button class="btn ghost sm" data-out="${esc(c.email)}">Dar de baja</button>` : c.opted_out ? `<span class="tag neutral">De baja</span> <button class="btn ghost sm" data-in="${esc(c.email)}">Reactivar</button>` : '<span class="tag neutral">No</span>'}</td></tr>`).join('')}</tbody></table>`
+      : `<div class="empty"><b>${list.length ? 'Sin resultados' : 'Todavía no hay clientes'}</b>${list.length ? 'Probá sacar el filtro "Solo quienes aceptan promos".' : 'Se crean automáticamente con cada compra.'}</div>`;
+    $('#clist').querySelectorAll('tr[data-mail]').forEach(tr => tr.onclick = (e) => { if (e.target.closest('button')) return; location.hash = '#/ventas?q=' + encodeURIComponent(tr.dataset.mail); });
+    $('#clist').querySelectorAll('[data-out],[data-in]').forEach(bt => bt.onclick = async (e) => {
+      e.stopPropagation(); const out = !!bt.dataset.out; const email = bt.dataset.out || bt.dataset.in;
+      if (out && !confirm(`¿Dar de baja a ${email}? No va a aparecer más en los contactos para promos.`)) return;
+      if (!out && !confirm('Reactivá solo si la clienta te pidió volver a recibir promos. ¿Confirmás?')) return;
+      await api('/api/admin/customers/optout', { method: 'POST', body: { email, out } });
+      list = await api('/api/admin/customers'); draw(); toast(out ? 'Dada de baja' : 'Reactivada');
+    });
+  };
+  $('#cpEmails').onclick = () => { const r = sel().filter(c => c.marketing); copy(r.map(c => c.email).join(', '), `${r.length} emails copiados`); };
+  $('#cpPhones').onclick = () => { const r = sel().filter(c => c.marketing && phone(c)); copy(r.map(phone).join('\n'), `${r.length} teléfonos copiados`); };
+  $('#cpCsv').onclick = () => {
+    const r = sel(); if (!r.length) return toast('No hay clientes en la lista');
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const csv = '﻿' + ['Nombre;Email;Teléfono;Región;Ciudad;Provincia;Compras;Última compra;Acepta promos', ...r.map(c => [c.name, c.email, c.phone, c.region === 'ar' ? 'Argentina' : 'Europa', c.city, c.province, c.orders, String(c.last_order).slice(0, 10), c.marketing ? 'Sí' : 'No'].map(q).join(';'))].join('\r\n');
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })); a.download = 'clientes-juana-love.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  $('#q').oninput = draw; $('#creg').onchange = draw; $('#conly').onchange = draw; draw();
 }
 
 // ---------- Configuración ----------

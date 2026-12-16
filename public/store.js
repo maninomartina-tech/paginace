@@ -747,6 +747,7 @@ function checkout() {
         ${pays.map(m => `<label class="opt" data-pay="${m}"><input type="radio" name="payment_method" value="${m}"><div><b>${PAY_LABEL[m]}</b><small>${payHint(m)}</small></div>${m === 'transferencia' && disc ? `<span class="r" style="color:var(--oliva)">-${disc}%</span>` : ''}</label>`).join('') || `<p class="muted">${T('Todavía no hay medios de pago activos. Escribinos por WhatsApp.', 'Todavía no hay medios de pago activos. Escríbenos por WhatsApp.')}</p>`}
         </div>
         <div class="field" style="margin-top:16px"><label>Notas para el pedido (opcional)</label><textarea name="notes" rows="2"></textarea></div>
+        <label class="terms"><input type="checkbox" name="marketing"> <span>${T('Quiero recibir novedades y promos por email y WhatsApp. Me puedo dar de baja cuando quiera.', 'Quiero recibir novedades y promociones por email y WhatsApp. Puedo darme de baja cuando quiera.')}</span></label>
         <label class="terms"><input type="checkbox" name="accept_terms"> <span>He leído y acepto la <a href="#/privacidad" target="_blank">política de privacidad</a> y las <a href="#/devoluciones" target="_blank">condiciones de compra y devoluciones</a>.</span></label>
         <div id="ckErr"></div>
       </div>
@@ -810,7 +811,7 @@ function checkout() {
   f.onsubmit = async e => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(f));
-    data.shipping_method = ship; data.payment_method = pay; data.accept_terms = f.elements.accept_terms.checked;
+    data.shipping_method = ship; data.payment_method = pay; data.accept_terms = f.elements.accept_terms.checked; data.marketing = f.elements.marketing.checked;
     const err = msg => { $('#ckErr').innerHTML = `<div class="error">${esc(msg)}</div>`; };
     if (!data.customer_name || !data.customer_email || !data.customer_phone) return err(T('Completá nombre, email y teléfono.', 'Completa nombre, email y teléfono.'));
     if (!/^\S+@\S+\.\S+$/.test(data.customer_email)) return err(T('Revisá el email.', 'Revisa el email.'));
@@ -1033,13 +1034,14 @@ function privacy() {
   app.innerHTML = T(`<div class="page legal"><h1>Privacidad</h1>
     <h3>Responsable</h3><p>${d.holder} · CUIT ${d.nif} · ${d.address} · ${d.email}</p>
     <h3>Qué datos usamos y para qué</h3><p>Los datos que nos das al comprar (nombre, email, teléfono, dirección y, si lo indicás, DNI) se usan solo para gestionar tu pedido, el envío, el cobro y la atención posventa.</p>
+    <h3>Novedades y promociones</h3><p>Solo si marcás la casilla al comprar, usamos tu email y tu teléfono para mandarte novedades y promos. Podés darte de baja cuando quieras respondiendo cualquier mensaje o escribiendo a ${d.email}.</p>
     <h3>Con quién los compartimos</h3><p>Con la empresa de envíos y, si pagás con Mercado Pago, con Mercado Pago para procesar el pago. No vendemos tus datos ni los usamos para publicidad.</p>
     <h3>Tus derechos</h3><p>Podés pedir acceso, rectificación o supresión de tus datos escribiendo a ${d.email} (Ley 25.326). La Agencia de Acceso a la Información Pública es el órgano de control y atiende reclamos por incumplimiento.</p>
     ${cookies}</div>`,
   `<div class="page legal"><h1>Privacidad</h1>
     <h3>Responsable</h3><p>${d.holder} · NIF ${d.nif} · ${d.address} · ${d.email}</p>
     <h3>Qué datos tratamos y para qué</h3><p>Los datos que nos das al comprar (nombre, email, teléfono, dirección y, si lo indicas, DNI/NIE) se usan solo para gestionar tu pedido, el envío, el cobro y la atención posventa.</p>
-    <h3>Base legal</h3><p>La ejecución del contrato de compraventa y el cumplimiento de obligaciones legales (por ejemplo, fiscales).</p>
+    <h3>Base legal</h3><p>La ejecución del contrato de compraventa y el cumplimiento de obligaciones legales (por ejemplo, fiscales). Para enviarte novedades y promociones, tu consentimiento: solo si marcas la casilla al comprar. Puedes retirarlo cuando quieras respondiendo cualquier mensaje o escribiendo a ${d.email}.</p>
     <h3>Con quién los compartimos</h3><p>Con la empresa de transporte para el envío y, si pagas con PayPal, con PayPal para procesar el pago. No vendemos tus datos ni los usamos para publicidad.</p>
     <h3>Cuánto tiempo</h3><p>Durante el tiempo necesario para gestionar el pedido y los plazos que exige la ley.</p>
     <h3>Tus derechos</h3><p>Puedes pedir acceso, rectificación, supresión, oposición, limitación y portabilidad escribiendo a ${d.email}. También puedes reclamar ante la Agencia Española de Protección de Datos (aepd.es).</p>
