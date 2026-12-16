@@ -31,21 +31,37 @@ const stockFor = (p, variant) => { const v = p.variants.find(x => x.name === var
 const isMto = (p, stock, qty = 1) => !!p.made_to_order && stock != null && qty > stock;
 const mtoText = d => T(`Por encargo · se teje para vos${d ? ', lista en ' + d + ' + envío' : ''}`, `Por encargo · se teje para ti${d ? ', lista en ' + d + ' + envío' : ''}`);
 const vLabel = v => (v && v.color && v.size ? 'Color / talla' : v && v.color ? 'Color' : 'Talla');
-function addToCart(p, variant, qty = 1) {
+// Características elegidas (ej: Hilo: Algodón) → texto comparable para no mezclar líneas del carrito
+const optKey = o => Object.entries(o || {}).sort().map(([k, v]) => k + '=' + v).join('|');
+// Detalle de una línea: talla, características y medidas
+function itemDetails(i) {
+  return `${i.variant ? `<div class="var">${esc(i.measures ? (i.variant.includes(' / ') ? 'Color / talla' : 'Talla') : (i.vlabel || 'Talla'))}: ${esc(i.variant)}</div>` : ''}`
+    + (Array.isArray(i.options) ? i.options.map(x => [x.name, x.value]) : Object.entries(i.options || {})).map(([k, v]) => `<div class="var">${esc(k)}: ${esc(v)}</div>`).join('')
+    + (i.measures ? `<div class="var measures">${T('Tus medidas', 'Tus medidas')}: ${esc((i.measures.values ? i.measures.values.filter(x => x.value).map(x => x.name + ' ' + x.value) : Object.entries(i.measures).filter(([k, v]) => k !== 'note' && v).map(([k, v]) => k + ' ' + v)).join(' · '))}${i.measures.note ? `<br><i>“${esc(i.measures.note)}”</i>` : ''}</div>` : '');
+}
+function addToCart(p, variant, qty = 1, extra = {}) {
+  if (extra.measures) { // a medida: siempre es una línea aparte, se teje para ella
+    const c = (p.colors || []).find(c => c.name === extra.color);
+    cart.push({ product_id: p.id, slug: p.slug, name: p.name, price: p.price, image: (c && c.image) || p.images[0] || '', variant: [extra.color, 'A medida'].filter(Boolean).join(' / '), color: extra.color || '', vlabel: 'Talla', options: extra.options || {}, measures: extra.measures, qty, max: 20, stock: null, mto: true, mto_days: p.mto_days || '', key: 'm' + Date.now() });
+    track('add', { pid: p.id }); adEvent('AddToCart', p, qty);
+    saveCart(); openCart(); return;
+  }
   if (p.variants.length && !variant) return toast(T('Elegí una talla', 'Elige una talla'));
   const vobj = p.variants.find(x => x.name === variant);
   const stock = stockFor(p, variant);
   const max = p.made_to_order || stock == null ? 20 : stock;
-  const ex = cart.find(i => i.product_id === p.id && i.variant === (variant || ''));
+  const ok = optKey(extra.options);
+  const ex = cart.find(i => i.product_id === p.id && i.variant === (variant || '') && !i.measures && optKey(i.options) === ok);
   const current = ex ? ex.qty : 0;
   if (current + qty > max) return toast('No queda más stock de esa talla');
   const color = vobj && vobj.color ? (p.colors || []).find(c => c.name === vobj.color) : null;
   const image = (color && color.image) || p.images[0] || '';
   if (ex) Object.assign(ex, { qty: current + qty, max, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '' });
-  else cart.push({ product_id: p.id, slug: p.slug, name: p.name, price: p.price, image, variant: variant || '', vlabel: vLabel(vobj), qty, max, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '' });
+  else cart.push({ product_id: p.id, slug: p.slug, name: p.name, price: p.price, image, variant: variant || '', vlabel: vLabel(vobj), options: extra.options || {}, qty, max, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '' });
+  track('add', { pid: p.id }); adEvent('AddToCart', p, qty);
   saveCart(); openCart();
 }
-const itemMto = i => i.mto && i.stock != null && i.qty > i.stock;
+const itemMto = i => !!i.measures || (i.mto && i.stock != null && i.qty > i.stock);
 const cartSubtotal = () => cart.reduce((a, i) => a + i.price * i.qty, 0);
 // 2x1 (misma cuenta que el servidor): por promo, unidades de mayor a menor precio; se regala cada segunda
 function promoLines() {
@@ -78,7 +94,7 @@ function renderCart() {
   $('#cartItems').innerHTML = cart.map((i, idx) => `
     <div class="citem">
       ${i.gift ? `<a href="#/gift-card" onclick="closeCart()">${giftThumb(i.price)}</a>` : `<a href="#/producto/${esc(i.slug)}" onclick="closeCart()"><img src="${esc(i.image)}" alt=""></a>`}
-      <div><div>${esc(i.name)}</div>${i.variant ? `<div class="var">${esc(i.vlabel || 'Talla')}: ${esc(i.variant)}</div>` : ''}${i.gift && i.gift.to ? `<div class="var">Para: ${esc(i.gift.to)}</div>` : ''}${i.gift ? `<div class="var">${T('Digital · te la mandamos por email o WhatsApp', 'Digital · te la enviamos por email o WhatsApp')}</div>` : ''}${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}
+      <div><div>${esc(i.name)}</div>${itemDetails(i)}${i.gift && i.gift.to ? `<div class="var">Para: ${esc(i.gift.to)}</div>` : ''}${i.gift ? `<div class="var">${T('Digital · te la mandamos por email o WhatsApp', 'Digital · te la enviamos por email o WhatsApp')}</div>` : ''}${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}
         ${i.gift ? '' : `<div class="qty"><button onclick="chQty(${idx},-1)" aria-label="Restar">−</button><span>${i.qty}</span><button onclick="chQty(${idx},1)" aria-label="Sumar">+</button></div>`}</div>
       <div class="right"><span class="price">${money(i.price * i.qty)}</span><button class="remove" onclick="chQty(${idx},-999)">Quitar</button></div>
     </div>`).join('');
@@ -567,11 +583,16 @@ async function product(slug) {
   let color = colors.length ? (colors.find(c => p.variants.some(v => v.color === c.name && okStock(v))) || colors[0]).name : '';
   const sizeOk = z => okStock(p.variants.find(v => v.size === z && v.color === color));
   let size = sizes.length === 1 && sizeOk(sizes[0]) ? sizes[0] : '';
-  let qty = 1, nudge = false;
-  const current = () => (p.variants.length ? p.variants.find(v => v.color === color && v.size === size) : null);
-  const missing = () => (!p.variants.length ? '' : colors.length && !color ? 'color' : sizes.length && !size ? 'talla' : '');
+  let qty = 1, nudge = false, custom = false;
+  const opt = {}; // características elegidas: { Hilo: 'Algodón' }
+  (p.options || []).forEach(o => { if (o.values.length === 1) opt[o.name] = o.values[0]; });
+  const meas = { note: '' }; // medidas para una prenda a medida
+  const current = () => (custom ? null : p.variants.length ? p.variants.find(v => v.color === color && v.size === size) : null);
+  const missing = () => (colors.length && !color ? 'color' : !custom && p.variants.length && sizes.length && !size ? 'talla' : ((p.options || []).find(o => !opt[o.name]) || {}).name || '');
+  const needMsg = m => m === 'color' ? T('Elegí un color', 'Elige un color') : m === 'talla' ? T('Elegí una talla', 'Elige una talla') : T('Elegí ', 'Elige ') + m.toLowerCase();
   const related = PRODUCTS.filter(x => x.id !== p.id && x.category_slug === p.category_slug).concat(PRODUCTS.filter(x => x.id !== p.id && x.category_slug !== p.category_slug)).slice(0, 4);
   document.title = p.name + ' — Juana Love Macramé';
+  adEvent('ViewContent', p);
   app.innerHTML = `
     <div class="crumbs" style="padding:14px 28px">${'<a href="#/">Inicio</a> · <a href="#/tienda">Tienda</a>'}${p.category_name ? ` · <a href="#/tienda/${esc(p.category_slug)}">${esc(p.category_name)}</a>` : ''} · ${esc(p.name)}</div>
     <div class="pgallery ${p.images.length < 2 ? 'single' : ''}" id="gallery"></div>
@@ -614,28 +635,42 @@ async function product(slug) {
         <div class="swatches ${nudge && m === 'color' ? 'nudge' : ''}">${colors.map(c => {
           const any = p.variants.some(v => v.color === c.name && okStock(v));
           return `<button class="swatch ${c.name === color ? 'active' : ''}" data-c="${esc(c.name)}" ${any ? '' : 'disabled'} title="${esc(c.name)}" aria-label="${esc(c.name)}"><i style="background:${esc(c.hex || '#D9C7B0')}"></i><span>${esc(c.name)}</span></button>`; }).join('')}</div>` : ''}
-      ${sizes.length ? `<div class="sizes-label">Talla${m === 'talla' ? ` <span class="pick-hint">· ${T('elegí una talla', 'elige una talla')}</span>` : ''}</div>
-        <div class="sizes ${nudge && m === 'talla' ? 'nudge' : ''}">${sizes.map(z => {
+      ${sizes.length || p.size_chart || p.custom_size ? `<div class="sizes-label"><span>Talla${m === 'talla' ? ` <span class="pick-hint">· ${T('elegí una talla', 'elige una talla')}</span>` : ''}</span>${p.size_chart ? `<button type="button" class="chart-link" id="chartBtn">${T('Tabla de talles', 'Tabla de tallas')}</button>` : ''}</div>
+        <div class="sizes ${nudge && m === 'talla' ? 'nudge' : ''}">${sizes.length ? sizes.map(z => {
           const v = p.variants.find(v => v.size === z && v.color === color), ok = okStock(v), enc = v && v.stock === 0 && p.made_to_order;
-          return `<button class="size ${z === size ? 'active' : ''}" data-z="${esc(z)}" ${ok ? '' : 'disabled'} ${enc ? 'title="Por encargo"' : ''}>${esc(z)}${enc ? '<small class="size-mto">encargo</small>' : ''}</button>`; }).join('')}</div>` : ''}`;
+          return `<button class="size ${!custom && z === size ? 'active' : ''}" data-z="${esc(z)}" ${ok ? '' : 'disabled'} ${enc ? 'title="Por encargo"' : ''}>${esc(z)}${enc ? '<small class="size-mto">encargo</small>' : ''}</button>`; }).join('') : p.custom_size ? `<button class="size ${!custom ? 'active' : ''}" data-z="">${T('Estándar', 'Estándar')}</button>` : ''}${p.custom_size ? `<button class="size size-custom ${custom ? 'active' : ''}" data-custom="1">✎ ${T('A medida', 'A medida')}</button>` : ''}</div>
+        ${p.custom_size && !custom ? `<button type="button" class="chart-link" data-custom="1" style="margin:-4px 0 14px">${T('¿No sabés tu talle? Mandanos tus medidas y la tejemos para vos', '¿No sabes tu talla? Mándanos tus medidas y la tejemos para ti')}</button>` : ''}` : ''}
+      ${custom ? `<div class="measures-box">
+          <b>${T('Tus medidas', 'Tus medidas')}</b> <span class="muted">(${T('en cm', 'en cm')})</span>
+          <div class="mgrid">${(p.measure_fields || []).map(f => `<label>${esc(f)}<input inputmode="decimal" data-m="${esc(f)}" value="${esc(meas[f] || '')}" placeholder="cm"></label>`).join('')}</div>
+          <label class="mnote">${T('¿Algo más que quieras contarnos?', '¿Algo más que quieras contarnos?')}<textarea data-m="note" rows="2" maxlength="500" placeholder="${T('Ej: el largo que te gusta, si la querés más suelta, una fecha…', 'Ej: el largo que te gusta, si la quieres más suelta, una fecha…')}">${esc(meas.note || '')}</textarea></label>
+          <p class="muted" style="font-size:13px;margin-top:6px">${T('La tejemos a tu medida', 'La tejemos a tu medida')}${p.mto_days ? `: ${T('lista en', 'lista en')} ${esc(p.mto_days)} + ${T('envío', 'envío')}` : ''}. ${T('Si tenemos dudas, te escribimos.', 'Si tenemos dudas, te escribimos.')}</p>
+        </div>` : ''}
+      ${(p.options || []).map(o => `<div class="sizes-label">${esc(o.name)}: <b>${esc(opt[o.name] || T('elegí una opción', 'elige una opción'))}</b></div>
+        <div class="sizes ${nudge && m === o.name ? 'nudge' : ''}">${o.values.map(v => `<button class="size opt ${opt[o.name] === v ? 'active' : ''}" data-on="${esc(o.name)}" data-ov="${esc(v)}">${esc(v)}</button>`).join('')}</div>`).join('')}`;
     $('#opts').querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
       color = b.dataset.c; qty = 1; nudge = false;
       if (size && !sizeOk(size)) size = '';
       if (!size && sizes.length === 1 && sizeOk(sizes[0])) size = sizes[0];
       drawGallery(); drawOpts(); drawBuy();
     });
-    $('#opts').querySelectorAll('[data-z]').forEach(b => b.onclick = () => { size = b.dataset.z; qty = 1; nudge = false; drawOpts(); drawBuy(); });
+    $('#opts').querySelectorAll('[data-z]').forEach(b => b.onclick = () => { size = b.dataset.z; custom = false; qty = 1; nudge = false; drawOpts(); drawBuy(); });
+    $('#opts').querySelectorAll('[data-custom]').forEach(b => b.onclick = () => { custom = true; qty = 1; nudge = false; drawOpts(); drawBuy(); const f = $('#opts [data-m]'); if (f) f.focus(); });
+    $('#opts').querySelectorAll('[data-on]').forEach(b => b.onclick = () => { opt[b.dataset.on] = b.dataset.ov; nudge = false; drawOpts(); drawBuy(); });
+    $('#opts').querySelectorAll('[data-m]').forEach(i => i.oninput = () => { meas[i.dataset.m] = i.value; });
+    if ($('#chartBtn')) $('#chartBtn').onclick = () => sizeChart(p);
   };
   // Compra: si la prenda ya está en el carrito, el contador ES el del carrito
   const drawBuy = () => {
     if (!p.available) { $('#buy').innerHTML = `<button class="btn block" disabled>Sin stock</button>`; return; }
     const m = missing(), v = current(), key = v ? v.name : '';
-    const idx = m ? -1 : cart.findIndex(i => i.product_id === p.id && i.variant === key);
-    const st = v ? v.stock : p.stock;
+    const idx = m || custom ? -1 : cart.findIndex(i => i.product_id === p.id && i.variant === key && !i.measures && optKey(i.options) === optKey(opt));
+    const st = custom ? null : v ? v.stock : p.stock;
     if (idx >= 0) {
       const it = cart[idx];
       $('#buy').innerHTML = `<div class="incart"><span>✓ ${T('En tu carrito', 'En tu carrito')}${key ? ` <small class="muted">(${esc(key)})</small>` : ''}</span>
           <div class="qty"><button id="cm" aria-label="Restar">−</button><span>${it.qty}</span><button id="cp" aria-label="Sumar">+</button></div></div>
+        ${Object.keys(it.options || {}).length ? `<div class="muted" style="font-size:13px;margin:-4px 0 10px">${esc(Object.entries(it.options).map(([k, v]) => k + ': ' + v).join(' · '))}</div>` : ''}
         ${itemMto(it) ? `<div class="mto-box">${esc(mtoText(it.mto_days))}</div>` : ''}
         <button class="btn block" id="goCart">Ver carrito</button>`;
       $('#cm').onclick = () => chQty(idx, -1);
@@ -643,22 +678,44 @@ async function product(slug) {
       $('#goCart').onclick = openCart;
       return;
     }
-    const mto = !m && isMto(p, st, qty);
+    const mto = !m && !custom && isMto(p, st, qty);
     $('#buy').innerHTML = `<div style="display:flex;gap:10px;align-items:center;margin-bottom:12px">
         <div class="qty"><button id="qm" aria-label="Restar">−</button><span id="qv">${qty}</span><button id="qp" aria-label="Sumar">+</button></div>
         <span class="muted">${!m && !mto && st != null && st <= 3 && st > 0 ? `¡Quedan ${st}!` : ''}</span></div>
       ${mto ? `<div class="mto-box"><b>Por encargo</b>${st > 0 ? T(` Hay ${st} en stock; el resto se teje para vos.`, ` Hay ${st} en stock; el resto se teje para ti.`) : T(' Esta pieza se teje a mano cuando la pedís.', ' Esta pieza se teje a mano cuando la pides.')}${p.mto_days ? ` ${T('Demora', 'Tarda')} aprox. <b>${esc(p.mto_days)}</b> en estar lista y después se envía (${esc(s.shipping_days)}).` : ''}</div>` : ''}
-      <button class="btn block" id="addBtn">${m ? (m === 'color' ? T('Elegí un color', 'Elige un color') : T('Elegí una talla', 'Elige una talla')) : mto ? 'Encargar' : 'Agregar al carrito'}</button>`;
-    const maxQ = () => (m || p.made_to_order || st == null ? 20 : st);
+      <button class="btn block" id="addBtn">${m ? needMsg(m) : custom ? T('Agregar a medida al carrito', 'Añadir a medida al carrito') : mto ? 'Encargar' : 'Agregar al carrito'}</button>`;
+    const maxQ = () => (m || custom || p.made_to_order || st == null ? 20 : st);
     $('#qm').onclick = () => { qty = Math.max(1, qty - 1); drawBuy(); };
-    $('#qp').onclick = () => { if (qty >= maxQ()) return toast(m ? T('Primero elegí ' + (m === 'color' ? 'un color' : 'una talla'), 'Primero elige ' + (m === 'color' ? 'un color' : 'una talla')) : 'No hay más stock'); qty++; drawBuy(); };
+    $('#qp').onclick = () => { if (qty >= maxQ()) return toast(m ? needMsg(m) : 'No hay más stock'); qty++; drawBuy(); };
     $('#addBtn').onclick = () => {
-      if (m) { nudge = true; drawOpts(); toast(m === 'color' ? T('Elegí un color', 'Elige un color') : T('Elegí una talla', 'Elige una talla')); setTimeout(() => { nudge = false; }, 600); return; }
-      addToCart(p, key, qty); qty = 1;
+      if (m) { nudge = true; drawOpts(); toast(needMsg(m)); setTimeout(() => { nudge = false; }, 600); return; }
+      if (custom) {
+        const vals = (p.measure_fields || []).map(n => ({ name: n, value: String(meas[n] || '').trim() }));
+        if (!vals.some(x => x.value)) { toast(T('Completá tus medidas', 'Completa tus medidas')); const f = $('#opts [data-m]'); if (f) f.focus(); return; }
+        addToCart(p, '', qty, { options: { ...opt }, color, measures: { values: vals, note: String(meas.note || '').trim() } }); qty = 1; return;
+      }
+      addToCart(p, key, qty, { options: { ...opt } }); qty = 1;
     };
   };
   window.onCartChange = () => { if (document.body.contains($('#buy'))) drawBuy(); };
   drawGallery(); drawOpts(); drawBuy();
+}
+
+// Tabla de talles (se abre sobre la prenda)
+function sizeChart(p) {
+  const c = p.size_chart; if (!c) return;
+  const el = document.createElement('div'); el.className = 'sc-modal';
+  el.innerHTML = `<div class="sc-box" role="dialog" aria-label="${esc(c.name)}"><button class="sc-x" aria-label="Cerrar">×</button>
+    <h3>${esc(c.name)}</h3>
+    <div class="sc-scroll"><table><thead><tr>${c.columns.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${c.rows.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>
+    ${c.note ? `<p class="muted">${esc(c.note)}</p>` : ''}
+    ${p.custom_size ? `<button class="btn block" data-go>${T('Prefiero mandar mis medidas', 'Prefiero enviar mis medidas')}</button>` : ''}</div>`;
+  const close = () => el.remove();
+  el.onclick = e => { if (e.target === el) close(); };
+  el.querySelector('.sc-x').onclick = close;
+  const go = el.querySelector('[data-go]'); if (go) go.onclick = () => { close(); const b = document.querySelector('#opts .size-custom, #opts [data-custom]'); if (b) b.click(); };
+  document.addEventListener('keydown', function k(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', k); } });
+  document.body.appendChild(el);
 }
 
 // ---------- Gift card ----------
@@ -715,6 +772,7 @@ function checkout() {
   if (!cart.length) { app.innerHTML = `<div class="done"><h1>Tu carrito está vacío</h1><p style="margin:20px 0">${T("Agregá algo lindo antes de finalizar.", "Añade algo bonito antes de finalizar.")}</p><a class="btn" href="#/tienda">Ir a la tienda</a></div>`; return; }
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('jl_customer') || '{}'); } catch {}
+  if (!SESS.flags.checkout) { SESS.flags.checkout = 1; saveSess(); track('checkout', { first: 1 }); adEvent('InitiateCheckout'); }
   const digital = cartDigital();
   let ship = digital ? 'digital' : saved.shipping_method === 'recogida' ? 'recogida' : 'envio';
   let gift = null; // gift card aplicada: { code, balance }
@@ -753,7 +811,7 @@ function checkout() {
       </div>
       <aside class="summary">
         <h3 style="margin-top:0">Resumen</h3>
-        ${cart.map(i => `<div class="citem">${i.gift ? giftThumb(i.price) : `<img src="${esc(i.image)}" alt="">`}<div>${esc(i.name)}${i.variant ? `<div class="var">${esc(i.vlabel || 'Talla')}: ${esc(i.variant)}</div>` : ''}<div class="var">x${i.qty}</div>${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}</div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
+        ${cart.map(i => `<div class="citem">${i.gift ? giftThumb(i.price) : `<img src="${esc(i.image)}" alt="">`}<div>${esc(i.name)}${itemDetails(i)}<div class="var">x${i.qty}</div>${itemMto(i) ? `<div class="var mto-note">${esc(mtoText(i.mto_days))}</div>` : ''}</div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
         <div class="gc-apply"><input id="gcCode" placeholder="${T('¿Tenés una gift card? Código', '¿Tienes una gift card? Código')}" autocomplete="off"><button type="button" class="btn ghost" id="gcApply">Aplicar</button></div>
         <div id="gcInfo"></div>
         <div style="margin-top:16px" id="totals"></div>
@@ -822,10 +880,11 @@ function checkout() {
     try { localStorage.setItem('jl_customer', JSON.stringify({ ...data, notes: '', accept_terms: '' })); } catch {}
     $('#payBtn').disabled = true; $('#payBtn').textContent = 'Procesando…';
     try {
-      const order = await api('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, region: REGION, items: cart.map(i => i.gift ? { gift: i.gift } : { product_id: i.product_id, variant: i.variant, qty: i.qty }) }) });
+      const order = await api('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, region: REGION, sid: SESS.id, source: SESS.src, items: cart.map(i => i.gift ? { gift: i.gift } : { product_id: i.product_id, variant: i.variant, qty: i.qty, options: i.options || {}, ...(i.measures ? { measures: i.measures, color: i.color || '' } : {}) }) }) });
       cart = []; saveCart();
       try { sessionStorage.setItem('jl_last_order', JSON.stringify(order)); } catch {}
       window.__lastOrder = order;
+      adEvent('Purchase', order);
       RAW_PRODUCTS = await api('/api/products'); PRODUCTS = localize(RAW_PRODUCTS);
       if (order.payment && order.payment.method === 'mercadopago' && order.payment.mp_ready && !order.paid) {
         $('#payBtn').textContent = T('Te llevamos a Mercado Pago…', 'Te llevamos a Mercado Pago…');
@@ -880,6 +939,12 @@ function thanks() {
     ${(o.items || []).some(i => i.made_to_order) ? `<div class="box mto-box" style="text-align:left"><b>Tu pedido incluye piezas por encargo.</b> ${T('Las empezamos a tejer cuando se acredita el pago', 'Las empezamos a tejer cuando se confirma el pago')}${[...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].length ? ` y están listas en aprox. ${esc([...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].join(' / '))}` : ''}; después se envían (${esc(STORE.settings.shipping_days)}). ${T('Te avisamos cuando salgan.', 'Te avisamos cuando salgan.')}</div>` : ''}
     <div class="box">${box}</div>
     <a class="btn ${p.method === 'paypal' && !paid ? 'ghost' : ''}" target="_blank" rel="noopener" href="https://wa.me/${esc(o.whatsapp)}?text=${encodeURIComponent(msg)}">Escribir por WhatsApp</a>
+    ${(o.items || []).length ? `<div class="box summary" style="text-align:left"><b>${T('Resumen de tu compra', 'Resumen de tu compra')}</b>
+      ${o.items.map(i => `<div class="citem">${i.gift ? giftThumb(i.price) : `<img src="${esc(i.image)}" alt="">`}<div>${esc(i.name)}${itemDetails(i)}<div class="var">x${i.qty}</div></div><span class="price">${money(i.price * i.qty)}</span></div>`).join('')}
+      <div class="row total"><span>Total</span><span class="price">${money(o.total)}</span></div></div>` : ''}
+    <div class="box help-box"><b>${T('¿Tenés alguna pregunta?', '¿Tienes alguna pregunta?')}</b>
+      <p>${T('Escribinos por mail o por WhatsApp con tu número de compra', 'Escríbenos por email o por WhatsApp con tu número de compra')} <b>#${o.number}</b>${(o.items || []).some(i => i.measures) ? T(' (por ejemplo, si querés corregir alguna medida)', ' (por ejemplo, si quieres corregir alguna medida)') : ''}.</p>
+      <p class="help-links">${STORE.settings.email || BASE_SETTINGS.email ? `<a href="mailto:${esc(STORE.settings.email || BASE_SETTINGS.email)}?subject=${encodeURIComponent('Compra #' + o.number)}">✉ ${esc(STORE.settings.email || BASE_SETTINGS.email)}</a>` : ''}<a target="_blank" rel="noopener" href="https://wa.me/${esc(o.whatsapp)}?text=${encodeURIComponent(`¡Hola! Tengo una consulta sobre mi compra #${o.number}`)}">WhatsApp</a></p></div>
     <p style="margin-top:20px"><a href="#/tienda" style="text-decoration:underline">Seguir comprando</a></p></div>`;
   app.querySelectorAll('[data-copy]').forEach(b => b.onclick = async () => {
     try { await navigator.clipboard.writeText(b.dataset.copy); toast(b.dataset.label); } catch { toast(b.dataset.copy); }
@@ -1030,7 +1095,8 @@ function legalNotice() {
 }
 function privacy() {
   const d = legalData();
-  const cookies = `<h3>Cookies</h3><p>Esta web solo guarda en tu navegador el carrito de compra, la región elegida y tus datos del último pedido para no pedírtelos otra vez. No usamos cookies de publicidad ni de análisis.</p>`;
+  const ads = STORE.settings.meta_pixel_id || STORE.settings.ga4_id;
+  const cookies = `<h3>Cookies y estadísticas</h3><p>Esta web guarda en tu navegador el carrito de compra, la región elegida y tus datos del último pedido para no pedírtelos otra vez. También contamos las visitas de forma anónima (página vista, desde dónde llegás, país y tipo de dispositivo), sin guardar tu nombre, email ni IP.</p>${ads ? `<p>Solo si lo aceptás, usamos cookies de ${[STORE.settings.meta_pixel_id && 'Meta (píxel de Instagram/Facebook)', STORE.settings.ga4_id && 'Google Analytics'].filter(Boolean).join(' y ')} para medir las visitas y mostrarte publicidad. <a href="javascript:cookieSettings()" style="text-decoration:underline">Cambiar mi elección</a>.</p>` : ''}`;
   app.innerHTML = T(`<div class="page legal"><h1>Privacidad</h1>
     <h3>Responsable</h3><p>${d.holder} · CUIT ${d.nif} · ${d.address} · ${d.email}</p>
     <h3>Qué datos usamos y para qué</h3><p>Los datos que nos das al comprar (nombre, email, teléfono, dirección y, si lo indicás, DNI) se usan solo para gestionar tu pedido, el envío, el cobro y la atención posventa.</p>
@@ -1131,9 +1197,99 @@ addEventListener('scroll', headerClear, { passive: true });
 addEventListener('resize', headerClear);
 
 // ---------- Router ----------
+// ---------- Estadísticas propias + píxel de Meta / Google Analytics ----------
+// Las propias son anónimas (no guardan nombre, email ni IP) y viven solo durante la visita.
+// El píxel de Meta y Google Analytics se cargan solo si la persona acepta las cookies.
+const TRACK_OFF = /bot|crawl|spider|slurp|lighthouse|headless/i.test(navigator.userAgent) && !localStorage.getItem('jl_t_force');
+function detectSource() {
+  const map = [[/insta|^ig$/, 'Instagram'], [/facebook|^fb$|^meta$/, 'Facebook'], [/google/, 'Google'], [/tiktok/, 'TikTok'], [/whatsapp|^wa(\.me)?$/, 'WhatsApp'], [/pinterest/, 'Pinterest'], [/youtube/, 'YouTube'], [/bing/, 'Bing'], [/mail|newsletter/, 'Email']];
+  const pick = t => (map.find(([r]) => r.test(t)) || [0, 'Otros'])[1];
+  const u = (new URLSearchParams(location.search).get('utm_source') || '').toLowerCase().trim();
+  if (u) return pick(u);
+  const ua = navigator.userAgent;
+  if (/Instagram/i.test(ua)) return 'Instagram'; // navegador de la app de Instagram
+  if (/FBAN|FBAV|FB_IAB/i.test(ua)) return 'Facebook';
+  if (/TikTok|musical_ly|Bytedance/i.test(ua)) return 'TikTok';
+  let h = ''; try { h = new URL(document.referrer).hostname.toLowerCase().replace(/^(www|l|lm|m)\./, ''); } catch {}
+  if (!h || h === location.hostname.replace(/^www\./, '')) return 'Directo';
+  return pick(h);
+}
+const device = () => /iPad|Tablet/i.test(navigator.userAgent) ? 'Tablet' : /Mobi|Android|iPhone/i.test(navigator.userAgent) ? 'Celular' : 'Computadora';
+let SESS = null;
+try { SESS = JSON.parse(sessionStorage.getItem('jl_sess') || 'null'); } catch {}
+if (!SESS) SESS = { id: Math.random().toString(36).slice(2) + Date.now().toString(36), src: detectSource(), pv: 0, flags: {} };
+const saveSess = () => { try { sessionStorage.setItem('jl_sess', JSON.stringify(SESS)); } catch {} };
+function track(e, data = {}) {
+  if (TRACK_OFF) return;
+  if (e === 'add') { data.first = SESS.flags.add ? 0 : 1; SESS.flags.add = 1; saveSess(); }
+  const body = JSON.stringify({ e, ...data });
+  try { if (navigator.sendBeacon && navigator.sendBeacon('/api/t', new Blob([body], { type: 'application/json' }))) return; } catch {}
+  fetch('/api/t', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+}
+let lastPath = null;
+function pageView(h) {
+  const path = '/' + h.split('/').filter(Boolean).join('/');
+  if (path === lastPath) return; lastPath = path;
+  let ret = 0; try { if (consentOk()) { ret = localStorage.getItem('jl_seen') ? 1 : 0; localStorage.setItem('jl_seen', '1'); } } catch {}
+  track('pv', { path, first: SESS.pv === 0 ? 1 : 0, src: SESS.src, dev: device(), region: REGION, ret: SESS.pv === 0 ? ret : 0 });
+  SESS.pv++; if (SESS.pv === 2) track('engaged'); saveSess();
+  if (window.fbq) fbq('track', 'PageView');
+  if (window.gtag) gtag('event', 'page_view', { page_path: path, page_location: location.href });
+}
+// Tiempo de permanencia: se suma el tiempo con la pestaña visible
+let visibleSince = Date.now();
+function flushTime() { const sec = (Date.now() - visibleSince) / 1000; visibleSince = Date.now(); if (sec >= 1) track('time', { sec }); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushTime(); else visibleSince = Date.now(); });
+window.addEventListener('pagehide', flushTime);
+
+const consentOk = () => { try { return localStorage.getItem('jl_consent') === 'si'; } catch { return false; } };
+function loadAdTags() {
+  const s = STORE.settings;
+  if (s.meta_pixel_id && !window.fbq) {
+    !function (f, b, e, v, n, t, x) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; x = b.getElementsByTagName(e)[0]; x.parentNode.insertBefore(t, x); }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
+    fbq('init', s.meta_pixel_id); fbq('track', 'PageView');
+  }
+  if (s.ga4_id && !window.gtag) {
+    const t = document.createElement('script'); t.async = true; t.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(s.ga4_id); document.head.appendChild(t);
+    window.dataLayer = window.dataLayer || []; window.gtag = function () { dataLayer.push(arguments); };
+    gtag('js', new Date()); gtag('config', s.ga4_id);
+  }
+}
+// Eventos para Meta y Google (solo si se cargaron)
+function adEvent(ev, x, qty = 1) {
+  const cur = STORE.currency || (REGION === 'ar' ? 'ARS' : 'EUR');
+  if (ev === 'ViewContent' || ev === 'AddToCart') {
+    const d = { content_ids: [String(x.id)], content_name: x.name, content_type: 'product', value: x.price * qty, currency: cur };
+    if (window.fbq) fbq('track', ev, d);
+    if (window.gtag) gtag('event', ev === 'AddToCart' ? 'add_to_cart' : 'view_item', { currency: cur, value: d.value, items: [{ item_id: String(x.id), item_name: x.name, price: x.price, quantity: qty }] });
+  } else if (ev === 'InitiateCheckout') {
+    const v = cartSubtotal();
+    if (window.fbq) fbq('track', ev, { value: v, currency: cur, num_items: cart.reduce((a, i) => a + i.qty, 0) });
+    if (window.gtag) gtag('event', 'begin_checkout', { currency: cur, value: v });
+  } else if (ev === 'Purchase' && x) {
+    if (window.fbq) fbq('track', 'Purchase', { value: x.total, currency: x.currency, content_ids: (x.items || []).map(i => String(i.product_id)), content_type: 'product' });
+    if (window.gtag) gtag('event', 'purchase', { transaction_id: String(x.number), value: x.total, currency: x.currency });
+  }
+}
+function consentBanner() {
+  const s = STORE.settings;
+  if (!s.meta_pixel_id && !s.ga4_id) return; // sin píxel no hace falta preguntar
+  let c = null; try { c = localStorage.getItem('jl_consent'); } catch {}
+  if (c === 'si') return loadAdTags();
+  if (c === 'no' || $('#cookieBar')) return;
+  const bar = document.createElement('div'); bar.id = 'cookieBar'; bar.className = 'cookie-bar';
+  const who = [s.meta_pixel_id && 'Meta', s.ga4_id && 'Google'].filter(Boolean).join(' y ');
+  bar.innerHTML = `<p>Usamos cookies propias y de terceros (${who}) para medir las visitas y mostrarte publicidad que te interese. <a href="#/privacidad">${T('Más info', 'Más información')}</a></p>
+    <div><button class="btn ghost" data-c="no">${T('Rechazar', 'Rechazar')}</button><button class="btn" data-c="si">${T('Aceptar', 'Aceptar')}</button></div>`;
+  bar.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { try { localStorage.setItem('jl_consent', b.dataset.c); } catch {} bar.remove(); if (b.dataset.c === 'si') loadAdTags(); });
+  document.body.appendChild(bar);
+}
+window.cookieSettings = () => { try { localStorage.removeItem('jl_consent'); } catch {} consentBanner(); };
+
 function route() {
   window.onCartChange = null;
   const h = (location.hash || '#/').slice(1).split('?')[0];
+  pageView(h);
   const parts = h.split('/').filter(Boolean);
   document.title = 'Juana Love Macramé';
   document.querySelectorAll('#mobileNav .mn-main a').forEach(a => a.classList.toggle('active', (location.hash.split('?')[0] || '#/') === a.getAttribute('href')));
@@ -1219,7 +1375,7 @@ function applyRegion(r) {
   if (cartRegion && cartRegion !== r) cart = [];
   try { localStorage.setItem('jl_cart_region', r); } catch {}
   const giftOk = STORE.settings.gift_amounts || [];
-  cart = cart.filter(i => i.gift ? giftOk.includes(i.price) : PRODUCTS.some(p => p.id === i.product_id)).map(i => { if (i.gift) return i; const p = PRODUCTS.find(p => p.id === i.product_id), stock = stockFor(p, i.variant);
+  cart = cart.filter(i => i.gift ? giftOk.includes(i.price) : PRODUCTS.some(p => p.id === i.product_id)).map(i => { if (i.gift) return i; const p = PRODUCTS.find(p => p.id === i.product_id); if (i.measures) return { ...i, price: p.price, mto_days: p.mto_days || '' }; const stock = stockFor(p, i.variant);
     return { ...i, price: p.price, stock, mto: !!p.made_to_order, mto_days: p.mto_days || '', max: p.made_to_order || stock == null ? 20 : stock }; });
   localStorage.setItem('jl_cart', JSON.stringify(cart));
   const s = STORE.settings;
@@ -1263,6 +1419,7 @@ $('#regionBtn').onclick = () => changeRegion();
     r = await pickRegion();
   }
   applyRegion(r);
+  consentBanner();
   if (new URLSearchParams(location.search).has('mp') || new URLSearchParams(location.search).has('pagar')) { if (await mpReturn()) return; }
   route();
 })();

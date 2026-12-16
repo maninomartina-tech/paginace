@@ -10,14 +10,16 @@
   // Si la tienda y el panel están abiertos en dos pestañas, cada una ve lo que guarda la otra
   addEventListener('storage', e => { if (e.key === KEY) memDb = null; });
   const storage = {
-    async getJSON() { if (memDb) return JSON.parse(memDb); const v = ls.get(KEY); memDb = v; return v ? JSON.parse(v) : null; },
-    async setJSON(_, value) { memDb = JSON.stringify(value); ls.set(KEY, memDb); },
+    // 'db' es la tienda; otras claves (estadísticas por día) se guardan aparte
+    async getJSON(key) { if (key && key !== 'db') { const v = ls.get(KEY + ':' + key); return v ? JSON.parse(v) : null; } if (memDb) return JSON.parse(memDb); const v = ls.get(KEY); memDb = v; return v ? JSON.parse(v) : null; },
+    async setJSON(key, value) { if (key && key !== 'db') return ls.set(KEY + ':' + key, JSON.stringify(value)); memDb = JSON.stringify(value); ls.set(KEY, memDb); },
     async putFile(key, data, type) {
       let bin = ''; for (let i = 0; i < data.length; i += 0x8000) bin += String.fromCharCode.apply(null, data.subarray(i, i + 0x8000));
       return `data:${type};base64,${btoa(bin)}`;
     },
   };
   const api = JLCore.createApi({ storage, adminPassword: 'juana2026', imgBase: 'img/', demo: true });
+  try { navigator.sendBeacon = () => false; } catch {} // en la demo las estadísticas van por el fetch simulado
   const realFetch = window.fetch.bind(window);
   window.fetch = async (url, opts = {}) => {
     const u = String(url);

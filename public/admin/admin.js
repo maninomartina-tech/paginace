@@ -198,7 +198,7 @@ function resizeImage(file, max = 1600) {
 async function productForm(id) {
   const isNew = id === 'nuevo';
   setNav('productos', `<a href="#/productos">Productos</a> / ${isNew ? 'Nuevo producto' : 'Editar producto'}`);
-  const [p, cats, cfg, promos] = await Promise.all([isNew ? Promise.resolve(null) : api('/api/admin/products/' + id), api('/api/admin/categories'), api('/api/admin/settings'), api('/api/admin/promos')]);
+  const [p, cats, cfg, promos, charts] = await Promise.all([isNew ? Promise.resolve(null) : api('/api/admin/products/' + id), api('/api/admin/categories'), api('/api/admin/settings'), api('/api/admin/promos'), api('/api/admin/sizecharts')]);
   const MTO_GENERAL = cfg.mto_all === '1' ? `se puede encargar, demora ${esc(cfg.mto_days || '—')} + envío` : 'no se encarga (muestra "Sin stock")';
   const st = p ? JSON.parse(JSON.stringify(p)) : { name: '', description: '', price: '', compare_price: '', price_ar: '', compare_price_ar: '', category_id: '', images: [], variants: [], stock: '', stock_ar: '', colors: [], sku: '', mto_mode: 'default', mto_days: '', visible: true, featured: false };
   let useVariants = st.variants.length > 0;
@@ -235,6 +235,17 @@ async function productForm(id) {
             <div class="hint">La configuración general (Configuración → General) hoy dice: <b>${MTO_GENERAL}</b>.</div></div>
           <div class="f" id="mtoDays" style="${(st.mto_mode || (st.made_to_order ? 'yes' : 'default')) === 'yes' ? '' : 'display:none'}"><label>Demora de este producto</label><input name="mto_days" value="${esc(st.mto_days || '')}" placeholder="Vacío = la demora general"><div class="hint">Ej: 15 a 20 días. Después se suma el envío.</div></div>
           <div class="f" style="margin-top:12px"><label>SKU (código interno)</label><input name="sku" value="${esc(st.sku)}" placeholder="Opcional"></div>
+        </div>
+        <div class="card"><h2>Características <small>La clienta elige una opción de cada una. Ej: Hilo → Algodón, Poliéster</small></h2>
+          <div id="optBox"></div>
+          <button type="button" class="btn sm" id="addOpt" style="margin-top:8px">+ Característica</button>
+          <div class="hint" style="margin-top:8px">No cambian el precio ni el stock: quedan anotadas en la venta.</div>
+        </div>
+        <div class="card"><h2>Tabla de talles y a medida</h2>
+          <div class="f"><label>Tabla de talles</label><select name="size_chart_id"><option value="">Sin tabla</option>${charts.map(c => `<option value="${c.id}" ${c.id === st.size_chart_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+            <div class="hint">En la prenda aparece el link "Tabla de talles". <a href="#/talles" style="text-decoration:underline">Crear o editar tablas</a></div></div>
+          <div class="check"><div><b>Se puede hacer a medida</b><div class="muted" style="font-size:13px">La clienta elige "A medida", carga sus medidas y deja un comentario. Se teje por encargo (no descuenta stock).</div></div><label class="switch"><input type="checkbox" name="custom_size" ${st.custom_size ? 'checked' : ''}><span></span></label></div>
+          <div class="hint">Las medidas que se piden son las columnas de la tabla de talles (si no tiene tabla: busto, cintura y cadera).</div>
         </div>
       </div>
       <div>
@@ -341,6 +352,17 @@ async function productForm(id) {
     $('#addColor').onclick = () => { st.colors.push({ name: '', hex: '#d9c7b0', image: '' }); drawStock(); sb.querySelector(`[data-cn="${st.colors.length - 1}"]`).focus(); };
     drawTable();
   };
+  // Características
+  st.options = (st.options || []).map(o => ({ name: o.name, values: (o.values || []).join(', ') }));
+  const drawOptsEd = () => {
+    $('#optBox').innerHTML = st.options.length ? st.options.map((o, i) => `<div class="opt-row"><input data-on="${i}" value="${esc(o.name)}" placeholder="Ej: Hilo"><input data-ov="${i}" value="${esc(o.values)}" placeholder="Opciones separadas por coma: Algodón, Poliéster"><button type="button" class="btn sm danger" data-or="${i}" aria-label="Quitar">×</button></div>`).join('')
+      : '<p class="muted" style="font-size:13px">Sin características. Ej: tipo de hilo, largo de los flecos, con o sin forro.</p>';
+    $('#optBox').querySelectorAll('[data-on]').forEach(i => i.oninput = () => st.options[i.dataset.on].name = i.value);
+    $('#optBox').querySelectorAll('[data-ov]').forEach(i => i.oninput = () => st.options[i.dataset.ov].values = i.value);
+    $('#optBox').querySelectorAll('[data-or]').forEach(b => b.onclick = () => { st.options.splice(+b.dataset.or, 1); drawOptsEd(); });
+  };
+  $('#addOpt').onclick = () => { st.options.push({ name: '', values: '' }); drawOptsEd(); $('#optBox').querySelector(`[data-on="${st.options.length - 1}"]`).focus(); };
+  drawOptsEd();
   $('#useVar').onchange = e => { useVariants = e.target.checked; drawStock(); };
   $('#mtoMode').onchange = e => { $('#mtoDays').style.display = e.target.value === 'yes' ? '' : 'none'; };
   drawStock();
@@ -352,6 +374,8 @@ async function productForm(id) {
     if (!f.name.value.trim()) { toast('Poné un nombre al producto'); f.name.focus(); return; }
     const val = k => (f[k] ? f[k].value : (st[k] ?? ''));
     if (useVariants) { document.activeElement && document.activeElement.blur(); rebuild(); if (!st.variants.length) { toast('Agregá al menos un talle o un color'); return; } }
+    const badOpt = st.options.find(o => (o.name.trim() && !String(o.values).trim()) || (!o.name.trim() && String(o.values).trim()));
+    if (badOpt) { toast('Cada característica necesita nombre y opciones'); return; }
     const shown = r => !f['show_' + r] || f['show_' + r].checked;
     if (!REGIONS_ON.some(shown)) { toast('Marcá al menos una región donde mostrar el producto'); return; }
     for (const r of REGIONS_ON) if (shown(r) && !(Number(val(r === 'ar' ? 'price_ar' : 'price')) > 0)) { toast(`Poné el precio para ${RG[r].name} (o destildá esa región)`); f[r === 'ar' ? 'price_ar' : 'price'].focus(); return; }
@@ -362,6 +386,8 @@ async function productForm(id) {
       show_eu: f.show_eu ? f.show_eu.checked : st.show_eu !== false, show_ar: f.show_ar ? f.show_ar.checked : st.show_ar !== false,
       category_id: f.category_id.value, sku: f.sku.value, visible: f.visible.checked, featured: f.featured.checked, mto_mode: f.mto_mode.value, mto_days: f.mto_days.value,
       promo_ids: [...document.querySelectorAll('#pf [name=promo_ids]:checked')].map(x => Number(x.value)),
+      options: st.options.map(o => ({ name: o.name.trim(), values: String(o.values).split(',').map(v => v.trim()).filter(Boolean) })).filter(o => o.name && o.values.length),
+      size_chart_id: f.size_chart_id.value, custom_size: f.custom_size.checked,
       images: st.images, variants: useVariants ? st.variants : [], colors: useVariants ? st.colors.filter(c => c.name.trim()) : [], stock: useVariants ? null : st.stock, stock_ar: useVariants ? null : st.stock_ar,
     };
     $('#saveBtn').disabled = true;
@@ -615,7 +641,7 @@ async function orderDetail(id) {
     <div class="two">
       <div>
         <div class="card order-items"><h2>Productos</h2>
-          ${o.items.map(i => `<div class="it">${i.gift ? '<div class="thumb gthumb">GIFT</div>' : `<img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt="">`}<div>${esc(i.name)}${i.promo ? ` <span class="tag info">${esc(i.promo)}${i.list_price ? ` · antes ${m(i.list_price)}` : ''}</span>` : ''}${i.gift ? `<div style="margin:4px 0"><b style="font-family:ui-monospace,monospace">${esc(i.gift_code)}</b> ${o.payment_status === 'pagado' && !cancelled ? tag(['Activa', 'ok']) : cancelled ? tag(['Anulada', 'bad']) : tag(['Se activa al marcar el pago', 'warn'])}</div>${i.gift_to ? `<div class="muted" style="font-size:13px">Para: ${esc(i.gift_to)}${i.gift_email ? ' · ' + esc(i.gift_email) : ''}</div>` : ''}${i.gift_message ? `<div class="muted" style="font-size:13px">Mensaje: “${esc(i.gift_message)}”</div>` : ''}` : ''}${i.variant ? `<div class="muted" style="font-size:13px">${i.variant.includes(' / ') ? 'Color / talle' : 'Variante'}: ${esc(i.variant)}</div>` : ''}${i.made_to_order ? `<div style="margin:3px 0"><span class="tag warn">Por encargo${i.mto_days ? ' · ' + esc(i.mto_days) : ''}</span></div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
+          ${o.items.map(i => `<div class="it">${i.gift ? '<div class="thumb gthumb">GIFT</div>' : `<img class="thumb" src="${esc(i.image || '/img/logo.png')}" alt="">`}<div>${esc(i.name)}${i.promo ? ` <span class="tag info">${esc(i.promo)}${i.list_price ? ` · antes ${m(i.list_price)}` : ''}</span>` : ''}${i.gift ? `<div style="margin:4px 0"><b style="font-family:ui-monospace,monospace">${esc(i.gift_code)}</b> ${o.payment_status === 'pagado' && !cancelled ? tag(['Activa', 'ok']) : cancelled ? tag(['Anulada', 'bad']) : tag(['Se activa al marcar el pago', 'warn'])}</div>${i.gift_to ? `<div class="muted" style="font-size:13px">Para: ${esc(i.gift_to)}${i.gift_email ? ' · ' + esc(i.gift_email) : ''}</div>` : ''}${i.gift_message ? `<div class="muted" style="font-size:13px">Mensaje: “${esc(i.gift_message)}”</div>` : ''}` : ''}${i.variant ? `<div class="muted" style="font-size:13px">${i.variant.includes(' / ') ? 'Color / talle' : 'Variante'}: ${esc(i.variant)}</div>` : ''}${(i.options || []).map(x => `<div class="muted" style="font-size:13px">${esc(x.name)}: <b style="color:var(--text)">${esc(x.value)}</b></div>`).join('')}${i.measures ? `<div class="measures"><b>✎ A medida</b> · ${i.measures.values.filter(x => x.value).map(x => `${esc(x.name)}: <b>${esc(x.value)}</b>`).join(' · ')}${i.measures.note ? `<div style="margin-top:3px">“${esc(i.measures.note)}”</div>` : ''}</div>` : ''}${i.made_to_order ? `<div style="margin:3px 0"><span class="tag warn">Por encargo${i.mto_days ? ' · ' + esc(i.mto_days) : ''}</span></div>` : ''}<div class="muted" style="font-size:13px">${i.qty} × ${m(i.price)}</div></div><span class="num">${m(i.qty * i.price)}</span></div>`).join('')}
           <div style="margin-top:12px">
             <div class="kv"><span class="muted">Subtotal</span><span class="num">${m(o.subtotal)}</span></div>
             ${(o.promo_lines || []).map(l => `<div class="kv"><span class="muted">Promo ${esc(l.name)}</span><span class="num">−${m(l.amount)}</span></div>`).join('')}
@@ -671,6 +697,95 @@ async function orderDetail(id) {
 }
 
 // ---------- Clientes ----------
+// ---------- Tablas de talles ----------
+async function sizecharts() {
+  setNav('talles', 'Tablas de talles');
+  const list = await api('/api/admin/sizecharts');
+  view.innerHTML = `<div class="ph"><h1>Tablas de talles</h1><div class="actions"><a class="btn primary" href="#/talles/nueva">+ Nueva tabla</a></div></div>
+    <div class="tablewrap">${list.length ? `<table><thead><tr><th>Nombre</th><th>Talles</th><th>Productos que la usan</th></tr></thead><tbody>
+      ${list.map(c => `<tr class="click" onclick="location.hash='#/talles/${c.id}'"><td><b>${esc(c.name)}</b><div class="muted" style="font-size:12px">${esc(c.columns.join(' · '))}</div></td><td>${esc(c.rows.map(r => r[0]).join(', ') || '—')}</td><td>${c.count}</td></tr>`).join('')}</tbody></table>`
+      : '<div class="empty"><b>Todavía no hay tablas</b>Creá una y asignala a tus prendas desde cada producto.</div>'}</div>
+    <p class="hint" style="margin-top:12px">Cada producto elige su tabla en "Tabla de talles y a medida". En la tienda aparece como link al lado de la talla.</p>`;
+}
+async function sizechartForm(id) {
+  const isNew = id === 'nueva';
+  setNav('talles', `<a href="#/talles">Tablas de talles</a> / ${isNew ? 'Nueva' : 'Editar'}`);
+  const c = isNew ? { name: '', columns: ['Talle', 'Busto (cm)', 'Cintura (cm)', 'Cadera (cm)'], rows: [['S', '', '', ''], ['M', '', '', ''], ['L', '', '', '']], note: '' } : await api('/api/admin/sizecharts/' + id);
+  view.innerHTML = `<div class="ph"><h1>${isNew ? 'Nueva tabla de talles' : esc(c.name)}</h1></div>
+    <div class="card" style="max-width:900px"><div class="f"><label>Nombre (lo ve la clienta)</label><input id="scName" value="${esc(c.name)}" placeholder="Ej: Tops y vestidos"></div>
+      <div class="sc-edit" id="scGrid"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm" id="scRow">+ Fila (talle)</button><button class="btn sm" id="scCol">+ Columna (medida)</button></div>
+      <div class="hint" style="margin-top:8px">La primera columna es el talle. Las demás columnas son las medidas que se le piden a la clienta cuando elige "A medida".</div>
+      <div class="f" style="margin-top:14px"><label>Nota debajo de la tabla</label><textarea id="scNote" placeholder="Ej: cómo medirse, qué hacer si estás entre dos talles…">${esc(c.note)}</textarea></div>
+    </div>
+    <div class="savebar">${isNew ? '' : '<button class="btn danger" id="scDel">Eliminar</button>'}<a class="btn" href="#/talles">Cancelar</a><button class="btn primary" id="scSave">${isNew ? 'Crear tabla' : 'Guardar cambios'}</button></div>`;
+  const draw = () => {
+    const n = c.columns.length;
+    $('#scGrid').innerHTML = `<table><thead><tr>${c.columns.map((h, j) => `<th><input data-h="${j}" value="${esc(h)}">${j && n > 2 ? `<button class="x" data-dc="${j}" title="Quitar columna">×</button>` : ''}</th>`).join('')}<th></th></tr></thead><tbody>
+      ${c.rows.map((r, i) => `<tr>${c.columns.map((_, j) => `<td><input data-r="${i}" data-c="${j}" value="${esc(r[j] || '')}" ${j ? 'placeholder="cm"' : 'placeholder="Ej: M"'}></td>`).join('')}<td><button class="x" data-dr="${i}" title="Quitar fila">×</button></td></tr>`).join('')}</tbody></table>`;
+    $('#scGrid').querySelectorAll('[data-h]').forEach(i => i.oninput = () => c.columns[i.dataset.h] = i.value);
+    $('#scGrid').querySelectorAll('[data-r]').forEach(i => i.oninput = () => c.rows[i.dataset.r][i.dataset.c] = i.value);
+    $('#scGrid').querySelectorAll('[data-dc]').forEach(b => b.onclick = () => { c.columns.splice(+b.dataset.dc, 1); c.rows.forEach(r => r.splice(+b.dataset.dc, 1)); draw(); });
+    $('#scGrid').querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { c.rows.splice(+b.dataset.dr, 1); draw(); });
+  };
+  $('#scRow').onclick = () => { c.rows.push(c.columns.map(() => '')); draw(); };
+  $('#scCol').onclick = () => { if (c.columns.length >= 8) return toast('Máximo 8 columnas'); c.columns.push('Medida (cm)'); c.rows.forEach(r => r.push('')); draw(); };
+  draw();
+  $('#scSave').onclick = async () => {
+    const body = { name: $('#scName').value, columns: c.columns, rows: c.rows, note: $('#scNote').value };
+    if (!body.name.trim()) { toast('Poné un nombre a la tabla'); $('#scName').focus(); return; }
+    try { await api('/api/admin/sizecharts' + (isNew ? '' : '/' + id), { method: isNew ? 'POST' : 'PUT', body }); toast('Tabla guardada ✓'); location.hash = '#/talles'; } catch (ex) { toast(ex.message); }
+  };
+  if ($('#scDel')) $('#scDel').onclick = async () => {
+    if (!(await confirmBox('Eliminar tabla', `Los productos que la usan (${c.count || 0}) quedan sin tabla de talles.`, 'Eliminar', true))) return;
+    await api('/api/admin/sizecharts/' + id, { method: 'DELETE' }); toast('Tabla eliminada'); location.hash = '#/talles';
+  };
+}
+
+// ---------- Estadísticas ----------
+async function stats() {
+  setNav('estadisticas', 'Estadísticas');
+  let days = Number(localStorage.getItem('jl_stdays')) || 30;
+  const load = async () => {
+    const d = await api('/api/admin/stats?days=' + days), t = d.totals;
+    const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+    const mins = sec => { if (!sec) return '—'; const m = Math.floor(sec / 60), s2 = Math.round(sec % 60); return m ? `${m} min ${s2} s` : `${s2} s`; };
+    const nf = new Intl.NumberFormat('es-AR');
+    const bars = (rows, label = '') => rows.length ? `<div class="hbars">${rows.map(([k, v]) => { const mx = rows[0][1] || 1; return `<div class="hb"><span class="hb-l">${esc(k)}</span><span class="hb-t"><i style="width:${Math.max(2, v / mx * 100)}%"></i></span><span class="hb-v">${nf.format(v)}</span></div>`; }).join('')}</div>` : `<p class="muted" style="font-size:13px">${label || 'Todavía sin datos.'}</p>`;
+    const mx = Math.max(1, ...d.series.map(x => x.sessions));
+    const fmtD = s => new Date(s + 'T12:00:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' });
+    const abandoned = t.add ? Math.max(0, 1 - t.orders / t.add) : 0;
+    const funnel = [['Visitas', t.sessions], ['Agregaron al carrito', t.add], ['Empezaron el pago', t.checkout], ['Compraron', t.orders]];
+    view.querySelector('#stBody').innerHTML = `
+      <div class="stats">
+        <div class="stat"><div class="l">Visitas</div><div class="v">${nf.format(t.sessions)}</div><div class="s">${nf.format(t.pv)} páginas vistas${t.returning ? ` · ${nf.format(t.returning)} volvieron` : ''}</div></div>
+        <div class="stat"><div class="l">Tiempo promedio en la web</div><div class="v">${mins(t.sessions ? t.time / t.sessions : 0)}</div><div class="s">por visita</div></div>
+        <div class="stat"><div class="l">Se fueron sin mirar nada más</div><div class="v">${t.sessions ? pct(t.sessions - t.engaged, t.sessions) : '—'}</div><div class="s">vieron una sola página</div></div>
+        <div class="stat hl"><div class="l">Carritos abandonados</div><div class="v">${t.add ? Math.round(abandoned * 100) + '%' : '—'}</div><div class="s">${nf.format(Math.max(0, t.add - t.orders))} de ${nf.format(t.add)} no compraron</div></div>
+      </div>
+      <div class="card"><h2>Visitas por día <small>Pasá el mouse por las barras para ver el número</small></h2>
+        <div class="vchart">${d.series.map(x => `<div class="vc" title="${fmtD(x.date)}: ${x.sessions} visitas · ${x.orders} ventas"><i style="height:${x.sessions / mx * 100}%"></i></div>`).join('')}</div>
+        <div class="vaxis"><span>${fmtD(d.series[0].date)}</span><span>${fmtD(d.series[d.series.length - 1].date)}</span></div>
+      </div>
+      <div class="grid2c">
+        <div class="card"><h2>Embudo de compra</h2>${funnel.map(([l, v], i) => `<div class="hb"><span class="hb-l">${l}</span><span class="hb-t"><i style="width:${t.sessions ? Math.max(2, v / t.sessions * 100) : 0}%"></i></span><span class="hb-v">${nf.format(v)}${i ? ` <small>${pct(v, t.sessions)}</small>` : ''}</span></div>`).join('')}
+          <p class="hint" style="margin-top:10px">Conversión: <b>${pct(t.orders, t.sessions)}</b> de las visitas terminan en compra.</p></div>
+        <div class="card"><h2>De dónde vienen</h2>${bars(d.src)}<p class="hint" style="margin-top:10px">Ventas por origen: ${d.sales_by_source.map(([k, v]) => `${esc(k)} ${v}`).join(' · ') || '—'}</p></div>
+        <div class="card"><h2>País</h2>${bars(d.country)}</div>
+        <div class="card"><h2>Ciudad</h2>${bars(d.city, 'Se completa con la tienda publicada en Netlify.')}</div>
+        <div class="card"><h2>Dispositivo</h2>${bars(d.dev)}</div>
+        <div class="card"><h2>Tienda elegida</h2>${bars(d.region.map(([k, v]) => [k === 'ar' ? 'Argentina' : 'Europa', v]))}</div>
+        <div class="card"><h2>Prendas más vistas</h2>${bars(d.prod_views)}</div>
+        <div class="card"><h2>Prendas más agregadas al carrito</h2>${bars(d.prod_adds)}</div>
+      </div>
+      <div class="card"><h2>Edad y género</h2><p style="font-size:14px;line-height:1.6">La tienda no puede saber la edad de quien entra. Eso lo calculan Meta y Google con sus propios datos: ${d.pixel ? '✅ el píxel de Meta está conectado. Lo ves en <b>Meta Business Suite → Estadísticas → Público</b> y en el Administrador de anuncios.' : 'conectá el <b>píxel de Meta</b> en Configuración → General para verlo en Meta Business Suite.'} ${d.ga4 ? '✅ Google Analytics está conectado (Informes → Usuario → Datos demográficos).' : ''}</p></div>`;
+  };
+  view.innerHTML = `<div class="ph"><h1>Estadísticas</h1><div class="actions"><div class="seg" id="stSeg">${[7, 30, 90].map(n => `<button data-d="${n}" class="${n === days ? 'on' : ''}">${n} días</button>`).join('')}</div></div></div><div id="stBody"><div class="empty">Cargando…</div></div>
+    <p class="hint" style="margin-top:12px">Datos anónimos: no se guardan nombres, emails ni IP. Para saber qué publicación de Instagram trae más visitas, compartí los links con <b>?utm_source=instagram</b> al final (ej: juanalovemacrame.com/?utm_source=instagram).</p>`;
+  view.querySelectorAll('#stSeg [data-d]').forEach(b => b.onclick = () => { days = Number(b.dataset.d); localStorage.setItem('jl_stdays', days); view.querySelectorAll('#stSeg button').forEach(x => x.classList.toggle('on', x === b)); load(); });
+  await load();
+}
+
 async function customers() {
   setNav('clientes', 'Clientes');
   let list = await api('/api/admin/customers');
@@ -739,6 +854,11 @@ async function settings() {
         </div>
         <div class="card"><h2>Mails automáticos</h2>
           <p>${s.mail_configured ? '✅ <b>Activados.</b> La clienta recibe un mail al comprar (con el detalle y cómo pagar), otro cuando marcás el pago (con los códigos de gift card) y otro cuando marcás el pedido como enviado. A vos te llega un aviso de cada venta nueva al email de "Textos y contacto".' : (s.demo ? 'En la demo no se envían mails.' : '⚠️ <b>Todavía no están conectados.</b> Hace falta cargar la clave de Resend en Netlify (variable RESEND_API_KEY). Los pasos están en el README.')}</p>
+        </div>
+        <div class="card"><h2>Píxel y estadísticas <small>Las estadísticas propias ya funcionan solas (menú Estadísticas)</small></h2>
+          ${F('meta_pixel_id', 'ID del píxel de Meta (Instagram / Facebook)', 'Solo el número (ej: 123456789012345). Se saca en Meta Business Suite → Administrador de eventos → Conectar datos → Web. Sirve para medir anuncios y ver edad y género del público.')}
+          ${F('ga4_id', 'ID de Google Analytics 4 (opcional)', 'Empieza con G- (ej: G-AB12CD34EF). Se saca en analytics.google.com → Administrar → Flujos de datos.')}
+          <div class="hint">Si cargás alguno, la tienda muestra un aviso de cookies y solo los activa si la persona acepta (lo exige la ley en España y Argentina).</div>
         </div>
         <div class="card"><h2>Productos sin stock</h2>
           ${SW('mto_all', 'Se pueden encargar', 'Cuando un producto (o una talla/color) se queda sin stock, la clienta lo puede encargar y se teje a pedido.')}
@@ -905,6 +1025,9 @@ async function route() {
     else if (a === 'ventas' && b) await orderDetail(b);
     else if (a === 'ventas') { await orders(); const q = new URLSearchParams(location.hash.split('?')[1] || '').get('q'); if (q) { $('#q').value = q; $('#q').oninput(); } }
     else if (a === 'clientes') await customers();
+    else if (a === 'talles' && b) await sizechartForm(b);
+    else if (a === 'talles') await sizecharts();
+    else if (a === 'estadisticas') await stats();
     else if (a === 'giftcards') await giftcards();
     else if (a === 'promos' && b) await promoForm(b);
     else if (a === 'promos') await promos();
