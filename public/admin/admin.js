@@ -242,8 +242,11 @@ async function productForm(id) {
           <div class="hint" style="margin-top:8px">No cambian el precio ni el stock: quedan anotadas en la venta.</div>
         </div>
         <div class="card"><h2>Talles y medidas</h2>
+          <div class="check" style="margin-bottom:12px"><div><b>Pedir medidas al agregar al carrito</b><div class="muted" style="font-size:13px">Se abre el panel "Tus medidas" (altura, peso, medidas y calce) y se guardan con la compra. Apagado: se agrega directo.</div></div><label class="switch"><input type="checkbox" name="ask_measures" id="askM" ${st.ask_measures !== false ? 'checked' : ''}><span></span></label></div>
+          <div id="askBox" style="${st.ask_measures !== false ? '' : 'display:none'}">
           <div class="f"><label>Tipo de prenda (qué medidas se piden al agregarla)</label><select name="fit_type">${[['', 'Automático (según nombre y categoría)'], ['superior', 'Parte de arriba: top, remera, camisa'], ['inferior', 'Parte de abajo: falda, short'], ['set', 'Set completo o vestido (arriba y abajo)'], ['hombreras', 'Hombreras'], ['ninguna', 'Accesorio: no pedir medidas']].map(([v, l]) => `<option value="${v}" ${(st.fit_type || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-            <div class="hint">Al tocar "Agregar al carrito" se abre el asistente de talles: altura y peso, y además ${'<b>arriba</b>: busto, bajo busto, espalda, cintura · <b>abajo</b>: cintura, cadera, largo · <b>hombreras</b>: hombro a hombro, brazo, busto'}. Las medidas quedan guardadas en la venta.</div></div>
+            <div class="hint">Además de altura y peso pide ${'<b>arriba</b>: busto, bajo busto, espalda, cintura · <b>abajo</b>: cintura, cadera, largo · <b>hombreras</b>: hombro a hombro, brazo, busto'}. Las medidas quedan guardadas en la venta.</div></div>
+          </div>
           <div class="f"><label>Tabla de talles</label><select name="size_chart_id"><option value="">Sin tabla</option>${charts.map(c => `<option value="${c.id}" ${c.id === st.size_chart_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
             <div class="hint">En la prenda aparece el link "Tabla de talles". <a href="#/talles" style="text-decoration:underline">Crear o editar tablas</a></div></div>
           <div class="check"><div><b>Se puede hacer a medida</b><div class="muted" style="font-size:13px">La clienta elige "A medida", carga sus medidas y deja un comentario. Se teje por encargo (no descuenta stock).</div></div><label class="switch"><input type="checkbox" name="custom_size" ${st.custom_size ? 'checked' : ''}><span></span></label></div>
@@ -364,6 +367,7 @@ async function productForm(id) {
   };
   $('#addOpt').onclick = () => { st.options.push({ name: '', values: '' }); drawOptsEd(); $('#optBox').querySelector(`[data-on="${st.options.length - 1}"]`).focus(); };
   drawOptsEd();
+  $('#askM').onchange = e => { $('#askBox').style.display = e.target.checked ? '' : 'none'; };
   $('#useVar').onchange = e => { useVariants = e.target.checked; drawStock(); };
   $('#mtoMode').onchange = e => { $('#mtoDays').style.display = e.target.value === 'yes' ? '' : 'none'; };
   drawStock();
@@ -388,7 +392,7 @@ async function productForm(id) {
       category_id: f.category_id.value, sku: f.sku.value, visible: f.visible.checked, featured: f.featured.checked, mto_mode: f.mto_mode.value, mto_days: f.mto_days.value,
       promo_ids: [...document.querySelectorAll('#pf [name=promo_ids]:checked')].map(x => Number(x.value)),
       options: st.options.map(o => ({ name: o.name.trim(), values: String(o.values).split(',').map(v => v.trim()).filter(Boolean) })).filter(o => o.name && o.values.length),
-      size_chart_id: f.size_chart_id.value, custom_size: f.custom_size.checked, fit_type: f.fit_type.value,
+      size_chart_id: f.size_chart_id.value, custom_size: f.custom_size.checked, fit_type: f.fit_type.value, ask_measures: f.ask_measures.checked,
       images: st.images, variants: useVariants ? st.variants : [], colors: useVariants ? st.colors.filter(c => c.name.trim()) : [], stock: useVariants ? null : st.stock, stock_ar: useVariants ? null : st.stock_ar,
     };
     $('#saveBtn').disabled = true;
