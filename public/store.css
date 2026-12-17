@@ -306,6 +306,9 @@ input, select, textarea { font: inherit; color: inherit; }
 .size.active .size-mto { color: inherit; }
 .mto-box { background: #F6EEE3; border-left: 3px solid var(--camel); padding: 10px 12px; font-size: 13px; line-height: 1.5; margin-bottom: 12px; }
 .mto-box[hidden] { display: none; }
+.meas-box { text-align: left; border: 1px solid var(--camel); }
+.meas-btns { display: flex; gap: 10px; margin-top: 14px; }
+.meas-btns .btn { min-width: 110px; }
 .mto-note { color: var(--camel) !important; }
 
 /* ---------- Colores ---------- */

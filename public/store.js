@@ -590,7 +590,7 @@ async function product(slug) {
   let qty = 1, nudge = false, custom = false;
   const opt = {}; // características elegidas: { Hilo: 'Algodón' }
   (p.options || []).forEach(o => { if (o.values.length === 1) opt[o.name] = o.values[0]; });
-  const assist = (p.measure_fields || []).length > 0; // prendas: al agregar se abre el asistente de talles
+  const assist = (p.measure_fields || []).length > 0; // prendas que piden medidas (se cargan al terminar la compra)
   const current = () => (custom ? null : p.variants.length ? p.variants.find(v => v.color === color && v.size === size) : null);
   const missing = () => (colors.length && !color ? 'color' : ((p.options || []).find(o => !opt[o.name]) || {}).name || (!custom && p.variants.length && sizes.length && !size ? 'talla' : ''));
   const needMsg = m => m === 'color' ? T('Elegí un color', 'Elige un color') : m === 'talla' ? T('Elegí una talla', 'Elige una talla') : T('Elegí ', 'Elige ') + m.toLowerCase();
@@ -643,8 +643,8 @@ async function product(slug) {
         <div class="sizes ${nudge && m === 'talla' ? 'nudge' : ''}">${sizes.length ? sizes.map(z => {
           const v = p.variants.find(v => v.size === z && v.color === color), ok = okStock(v), enc = v && v.stock === 0 && p.made_to_order;
           return `<button class="size ${!custom && z === size ? 'active' : ''}" data-z="${esc(z)}" ${ok ? '' : 'disabled'} ${enc ? 'title="Por encargo"' : ''}>${esc(z)}${enc ? '<small class="size-mto">encargo</small>' : ''}</button>`; }).join('') : p.custom_size && assist ? `<button class="size ${!custom ? 'active' : ''}" data-z="">${T('Estándar', 'Estándar')}</button>` : ''}${p.custom_size && assist ? `<button class="size size-custom ${custom ? 'active' : ''}" data-custom="1">✎ ${T('A medida', 'A medida')}</button>` : ''}</div>
-        ${custom ? `<p class="muted" style="font-size:13px;margin:-6px 0 14px">${T('Se teje a tu medida', 'Se teje a tu medida')}${p.mto_days ? ` (${T('lista en', 'lista en')} ${esc(p.mto_days)} + ${T('envío', 'envío')})` : ''}. ${T('Al agregarla te pedimos tus medidas.', 'Al añadirla te pedimos tus medidas.')}</p>` : ''}
-        ${assist ? `<button type="button" class="chart-link" id="helpSize" style="margin:-4px 0 14px">${T('Cargá tus medidas para confeccionar tu prenda', 'Indica tus medidas para confeccionar tu prenda')}</button>` : ''}` : ''}
+        ${custom ? `<p class="muted" style="font-size:13px;margin:-6px 0 14px">${T('Se teje a tu medida', 'Se teje a tu medida')}${p.mto_days ? ` (${T('lista en', 'lista en')} ${esc(p.mto_days)} + ${T('envío', 'envío')})` : ''}. ${T('Al terminar la compra te pedimos tus medidas.', 'Al terminar la compra te pedimos tus medidas.')}</p>` : ''}
+        ${assist ? `<p class="muted" style="font-size:13px;margin:-4px 0 14px">${T('Al terminar la compra te pedimos tus medidas para confeccionar tu prenda.', 'Al terminar la compra te pedimos tus medidas para confeccionar tu prenda.')}</p>` : ''}` : ''}
       ${(p.options || []).map(o => `<div class="sizes-label">${esc(o.name)}: <b>${esc(opt[o.name] || T('elegí una opción', 'elige una opción'))}</b></div>
         <div class="sizes ${nudge && m === o.name ? 'nudge' : ''}">${o.values.map(v => `<button class="size opt ${opt[o.name] === v ? 'active' : ''}" data-on="${esc(o.name)}" data-ov="${esc(v)}">${esc(v)}</button>`).join('')}</div>`).join('')}`;
     $('#opts').querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
@@ -657,13 +657,12 @@ async function product(slug) {
     $('#opts').querySelectorAll('[data-custom]').forEach(b => b.onclick = () => { custom = true; qty = 1; nudge = false; drawOpts(); drawBuy(); });
     $('#opts').querySelectorAll('[data-on]').forEach(b => b.onclick = () => { opt[b.dataset.on] = b.dataset.ov; nudge = false; drawOpts(); drawBuy(); });
     if ($('#chartBtn')) $('#chartBtn').onclick = () => sizeChart(p);
-    if ($('#helpSize')) $('#helpSize').onclick = () => openAssist();
   };
   // Compra: si la prenda ya está en el carrito, el contador ES el del carrito
   const drawBuy = () => {
     if (!p.available) { $('#buy').innerHTML = `<button class="btn block" disabled>Sin stock</button>`; return; }
     const m = missing(), v = current(), key = v ? v.name : '';
-    const idx = m || custom || (assist && !key && p.variants.length) ? -1 : cart.findIndex(i => i.product_id === p.id && i.variant === key && !i.custom && optKey(i.options) === optKey(opt));
+    const idx = m || custom ? -1 : cart.findIndex(i => i.product_id === p.id && i.variant === key && !i.custom && optKey(i.options) === optKey(opt));
     const st = custom ? null : v ? v.stock : p.stock;
     if (idx >= 0) {
       const it = cart[idx];
@@ -682,26 +681,16 @@ async function product(slug) {
         <div class="qty"><button id="qm" aria-label="Restar">−</button><span id="qv">${qty}</span><button id="qp" aria-label="Sumar">+</button></div>
         <span class="muted">${!m && !mto && st != null && st <= 3 && st > 0 ? `¡Quedan ${st}!` : ''}</span></div>
       ${mto ? `<div class="mto-box"><b>Por encargo</b>${st > 0 ? T(` Hay ${st} en stock; el resto se teje para vos.`, ` Hay ${st} en stock; el resto se teje para ti.`) : T(' Esta pieza se teje a mano cuando la pedís.', ' Esta pieza se teje a mano cuando la pides.')}${p.mto_days ? ` ${T('Demora', 'Tarda')} aprox. <b>${esc(p.mto_days)}</b> en estar lista y después se envía (${esc(s.shipping_days)}).` : ''}</div>` : ''}
-      <button class="btn block" id="addBtn">${m ? needMsg(m) : custom ? T('Cargar mis medidas', 'Cargar mis medidas') : mto ? 'Encargar' : 'Agregar al carrito'}</button>`;
+      <button class="btn block" id="addBtn">${m ? needMsg(m) : mto || custom ? 'Encargar' : 'Agregar al carrito'}</button>`;
     const maxQ = () => (m || custom || p.made_to_order || st == null ? 20 : st);
     $('#qm').onclick = () => { qty = Math.max(1, qty - 1); drawBuy(); };
     $('#qp').onclick = () => { if (qty >= maxQ()) return toast(m ? needMsg(m) : 'No hay más stock'); qty++; drawBuy(); };
     $('#addBtn').onclick = () => {
       if (m) { nudge = true; drawOpts(); toast(needMsg(m)); setTimeout(() => { nudge = false; }, 600); return; }
-      if (assist) return openAssist();
-      addToCart(p, key, qty, { options: { ...opt } }); qty = 1;
+      if (custom) addToCart(p, '', qty, { options: { ...opt }, color, custom: true });
+      else addToCart(p, key, qty, { options: { ...opt } });
+      qty = 1;
     };
-  };
-  // Asistente de talles: decide el talle (o "a medida") y agrega al carrito con las medidas
-  const openAssist = () => {
-    const m = missing();
-    if (m) { nudge = true; drawOpts(); toast(needMsg(m)); setTimeout(() => { nudge = false; }, 600); return; }
-    sizeAssistant(p, { size: custom ? '' : size, custom, color, sizes: sizes.filter(sizeOk), single: sizes.length <= 1 }, r => {
-      const vname = z => (p.variants.find(v => v.color === color && v.size === z) || {}).name || '';
-      if (r.custom) addToCart(p, '', qty, { options: { ...opt }, color, custom: true, measures: r.measures });
-      else { size = r.size || size; custom = false; addToCart(p, vname(size) || (p.variants.length ? '' : ''), qty, { options: { ...opt }, measures: r.measures }); }
-      qty = 1; drawOpts(); drawBuy();
-    });
   };
   window.onCartChange = () => { if (document.body.contains($('#buy'))) drawBuy(); };
   drawGallery(); drawOpts(); drawBuy();
@@ -724,15 +713,17 @@ function sizeAssistant(p, ctx, done) {
     <div class="sa-body"></div><div class="sa-foot"></div></aside>`;
   document.body.appendChild(el); document.body.style.overflow = 'hidden';
   requestAnimationFrame(() => el.classList.add('open'));
-  const close = () => { el.classList.remove('open'); document.body.style.overflow = ''; setTimeout(() => el.remove(), 300); document.removeEventListener('keydown', esc_); };
+  let finished = false;
+  const close = () => { el.classList.remove('open'); document.body.style.overflow = ''; setTimeout(() => el.remove(), 300); document.removeEventListener('keydown', esc_); if (!finished && ctx.onCancel) ctx.onCancel(); };
   const esc_ = e => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', esc_);
   el.querySelectorAll('[data-x]').forEach(b => b.onclick = close);
   const keep = () => { try { localStorage.setItem('jl_measures', JSON.stringify({ ...saved, ...Object.fromEntries(Object.entries(vals).filter(([, v]) => v)), fit })); } catch {} };
   const out = (extra = {}) => ({ values: fields.filter(f => vals[f.key]).map(f => ({ name: f.name, value: String(vals[f.key]) })), fit, note: note.trim(), ...extra });
-  const finish = r => { keep(); close(); done(r); };
+  const finish = r => { finished = true; keep(); close(); done(r); };
   const wa = () => {
     const waTxt = `¡Hola! Quiero pasarles mis medidas para ${p.name}${ctx.color ? ' (' + ctx.color + ')' : ''}.`;
+    if (ctx.order) return finish({ measures: { values: [], fit: '', note: '', whatsapp: true } });
     if (ctx.size || p.custom_size || !p.variants.length) { finish({ size: ctx.size, custom: !ctx.size && p.custom_size, measures: { values: [], fit: '', note: '', whatsapp: true } }); toast(T('Agregada. Al terminar la compra te pedimos las medidas por WhatsApp.', 'Añadida. Al terminar la compra te pedimos las medidas por WhatsApp.')); }
     else window.open(`https://wa.me/${STORE.settings.whatsapp}?text=${encodeURIComponent(waTxt + ' ¿Me ayudan a elegir el talle?')}`, '_blank', 'noopener');
   };
@@ -743,9 +734,9 @@ function sizeAssistant(p, ctx, done) {
     const k = steps[step], body_ = el.querySelector('.sa-body'), foot = el.querySelector('.sa-foot');
     el.querySelector('.sa-bar i').style.width = ((step + 1) / steps.length * 100) + '%';
     el.querySelector('.sa-prev').style.visibility = step ? 'visible' : 'hidden';
-    const alt = `<div class="sa-alt"><button class="sa-link" data-wa>${T('Prefiero pasar mis medidas por WhatsApp', 'Prefiero enviar mis medidas por WhatsApp')}</button>${!custom ? `<button class="sa-link" data-skip>${T('Omitir este paso', 'Omitir este paso')}</button>` : ''}</div>`;
+    const alt = `<div class="sa-alt"><button class="sa-link" data-wa>${T('Prefiero pasar mis medidas por WhatsApp', 'Prefiero enviar mis medidas por WhatsApp')}</button>${!custom && !ctx.order ? `<button class="sa-link" data-skip>${T('Omitir este paso', 'Omitir este paso')}</button>` : ''}</div>`;
     if (k === 'base') {
-      body_.innerHTML = `<p class="sa-kick">${esc(p.name)}</p><h3>${T('Tus medidas', 'Tus medidas')}</h3>
+      body_.innerHTML = `<p class="sa-kick">${esc(ctx.label || p.name)}</p><h3>${T('Tus medidas', 'Tus medidas')}</h3>
         <p class="sa-sub">${T('Las guardamos con tu compra para confeccionar tu prenda.', 'Las guardamos con tu compra para confeccionar tu prenda.')}</p>
         ${fields.filter(f => f.key === 'altura' || f.key === 'peso').map(num).join('')}${alt}`;
       foot.innerHTML = `<button class="btn block" data-next>${T('Continuar', 'Continuar')}</button>`;
@@ -765,9 +756,9 @@ function sizeAssistant(p, ctx, done) {
       const rows = fields.filter(f => vals[f.key]).map(f => `<div class="sa-row"><span>${esc(f.name)}</span><b>${esc(vals[f.key])} ${f.unit}</b></div>`).join('');
       body_.innerHTML = `<h3>${T('Tus medidas', 'Tus medidas')}</h3>
         <div class="sa-list">${rows}<div class="sa-row"><span>Calce</span><b>${esc(fit)}</b></div></div>
-        <p class="sa-sub" style="margin-top:18px">${T('Se guardarán con tu compra.', 'Se guardarán con tu compra.')}</p>
+        <p class="sa-sub" style="margin-top:18px">${ctx.order ? T(`Se guardarán con tu compra #${ctx.order}.`, `Se guardarán con tu compra #${ctx.order}.`) : T('Se guardarán con tu compra.', 'Se guardarán con tu compra.')}</p>
         <label class="sa-f"><span>${T('¿Algo más que quieras contarnos?', '¿Algo más que quieras contarnos?')} <small>(${T('opcional', 'opcional')})</small></span><textarea id="saNote" rows="2" maxlength="500" placeholder="${T('Ej: el largo que te gusta, para cuándo la necesitás…', 'Ej: el largo que te gusta, para cuándo la necesitas…')}">${esc(note)}</textarea></label>`;
-      foot.innerHTML = `<button class="btn block" data-add>${T('Agregar al carrito', 'Añadir al carrito')}</button>`;
+      foot.innerHTML = `<button class="btn block" data-add>${ctx.order ? T('Guardar mis medidas', 'Guardar mis medidas') : T('Agregar al carrito', 'Añadir al carrito')}</button>`;
       el.querySelector('#saNote').oninput = e => { note = e.target.value; };
       foot.querySelector('[data-add]').onclick = () => finish({ size: ctx.size, custom, measures: out() });
     }
@@ -805,11 +796,10 @@ function sizeChart(p) {
     <h3>${esc(c.name)}</h3>
     <div class="sc-scroll"><table><thead><tr>${c.columns.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${c.rows.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${c.note ? `<p class="muted">${esc(c.note)}</p>` : ''}
-    ${(p.measure_fields || []).length ? `<button class="btn block" data-go>${T('Cargar mis medidas', 'Cargar mis medidas')}</button>` : ''}</div>`;
+    </div>`;
   const close = () => el.remove();
   el.onclick = e => { if (e.target === el) close(); };
   el.querySelector('.sc-x').onclick = close;
-  const go = el.querySelector('[data-go]'); if (go) go.onclick = () => { close(); const b = document.querySelector('#helpSize'); if (b) b.click(); };
   document.addEventListener('keydown', function k(e) { if (e.key === 'Escape') { close(); document.removeEventListener('keydown', k); } });
   document.body.appendChild(el);
 }
@@ -1034,6 +1024,7 @@ function thanks() {
     ${o.gift_applied ? `<p class="muted">${T('Usaste', 'Usaste')} ${money(o.gift_applied)} ${T('de tu gift card.', 'de tu gift card.')}</p>` : ''}
     ${(o.items || []).some(i => i.made_to_order) ? `<div class="box mto-box" style="text-align:left"><b>Tu pedido incluye piezas por encargo.</b> ${T('Las empezamos a tejer cuando se acredita el pago', 'Las empezamos a tejer cuando se confirma el pago')}${[...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].length ? ` y están listas en aprox. ${esc([...new Set(o.items.filter(i => i.made_to_order && i.mto_days).map(i => i.mto_days))].join(' / '))}` : ''}; después se envían (${esc(STORE.settings.shipping_days)}). ${T('Te avisamos cuando salgan.', 'Te avisamos cuando salgan.')}</div>` : ''}
     <div class="box">${box}</div>
+    <div id="measBox"></div>
     <a class="btn ${p.method === 'paypal' && !paid ? 'ghost' : ''}" target="_blank" rel="noopener" href="https://wa.me/${esc(o.whatsapp)}?text=${encodeURIComponent(msg)}">Escribir por WhatsApp</a>
     ${(o.items || []).some(i => i.measures && i.measures.whatsapp) ? `<div class="box mto-box" style="text-align:left"><b>${T('Falta un paso: mandanos tus medidas', 'Falta un paso: envíanos tus medidas')}</b><p style="margin-top:6px">${T('Elegiste pasarlas por WhatsApp para', 'Elegiste enviarlas por WhatsApp para')} ${esc(o.items.filter(i => i.measures && i.measures.whatsapp).map(i => i.name).join(', '))}. ${T('Sin las medidas no podemos empezar.', 'Sin las medidas no podemos empezar.')}</p>
       <p style="margin-top:10px"><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(o.whatsapp)}?text=${encodeURIComponent(`¡Hola! Te paso mis medidas para la compra #${o.number} (${o.items.filter(i => i.measures && i.measures.whatsapp).map(i => i.name).join(', ')}):\nAltura: \nPeso: \nBusto: \nCintura: \nCadera: `)}">${T('Mandar mis medidas por WhatsApp', 'Enviar mis medidas por WhatsApp')}</a></p></div>` : ''}
@@ -1048,12 +1039,60 @@ function thanks() {
     try { await navigator.clipboard.writeText(b.dataset.copy); toast(b.dataset.label); } catch { toast(b.dataset.copy); }
   });
   if (p.method === 'paypal' && !paid) mountPayPal(o);
+  measuresAfterPurchase(o);
   const mpb = $('#mpPay');
   if (mpb) mpb.onclick = async () => {
     mpb.disabled = true; mpb.textContent = 'Conectando…';
     try { const r = await api('/api/mp/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: o.number, access: o.access }) }); location.href = r.url; }
     catch (ex) { $('#mpErr').innerHTML = `<div class="error">${esc(ex.message)}</div>`; mpb.disabled = false; mpb.textContent = 'Pagar con Mercado Pago'; }
   };
+}
+
+// Después de pagar: "¿Querés completar tus medidas para este pedido?" (Sí / No)
+function measuresAfterPurchase(o) {
+  const host = $('#measBox'); if (!host) return;
+  const byId = id => RAW_PRODUCTS.find(p => p.id === id) || PRODUCTS.find(p => p.id === id);
+  const todo = () => (o.items || []).map((it, index) => ({ it, index, p: !it.gift && byId(it.product_id) }))
+    .filter(x => x.p && (x.p.measure_fields || []).length && !(x.it.measures && ((x.it.measures.values || []).length || x.it.measures.whatsapp)));
+  const draw = () => {
+    const list = todo();
+    const done = (o.items || []).filter(i => i.measures && (i.measures.values || []).length);
+    if (!list.length) {
+      host.innerHTML = done.length ? `<div class="box meas-box"><b>✓ ${T('Guardamos tus medidas', 'Hemos guardado tus medidas')}</b><p class="muted" style="margin-top:6px">${T('Quedaron guardadas con tu compra', 'Quedaron guardadas con tu compra')} #${o.number}.</p></div>` : '';
+      return;
+    }
+    let skipped = false; try { skipped = sessionStorage.getItem('jl_meas_no_' + o.number) === '1'; } catch {}
+    host.innerHTML = skipped
+      ? `<div class="box meas-box"><p class="muted">${T('¿Cambiaste de idea?', '¿Has cambiado de idea?')} <button class="sa-link" data-yes style="display:inline">${T('Completar mis medidas', 'Completar mis medidas')}</button></p></div>`
+      : `<div class="box meas-box"><b>${T('¿Querés completar tus medidas para este pedido?', '¿Quieres completar tus medidas para este pedido?')}</b>
+        <p class="muted" style="margin-top:6px">${T('Las usamos para confeccionar', 'Las usamos para confeccionar')} ${esc(list.map(x => x.it.name).filter((v, i, a) => a.indexOf(v) === i).join(', '))}.</p>
+        <div class="meas-btns"><button class="btn" data-yes>${T('Sí', 'Sí')}</button><button class="btn ghost" data-no>No</button></div></div>`;
+    const yes = host.querySelector('[data-yes]'), no = host.querySelector('[data-no]');
+    if (yes) yes.onclick = start;
+    if (no) no.onclick = () => { try { sessionStorage.setItem('jl_meas_no_' + o.number, '1'); } catch {} draw(); };
+  };
+  const start = () => {
+    const list = todo(), out = [];
+    const step = k => {
+      if (k >= list.length) return send(out);
+      const { it, index, p } = list[k];
+      sizeAssistant(p, { size: '', custom: !!it.custom, color: '', sizes: [], single: true, order: o.number,
+        label: list.length > 1 ? `${it.name}${it.variant ? ' · ' + it.variant : ''} (${k + 1}/${list.length})` : it.name + (it.variant ? ' · ' + it.variant : ''),
+        onCancel: () => { if (out.length) send(out); } },
+        r => { if (r && r.measures) out.push({ index, measures: r.measures }); setTimeout(() => step(k + 1), 320); });
+    };
+    step(0);
+  };
+  const send = async items => {
+    if (!items.length) return;
+    try {
+      const r = await api('/api/orders/measures', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: o.number, access: o.access, items }) });
+      o.items = r.items; try { sessionStorage.setItem('jl_last_order', JSON.stringify(o)); } catch {}
+      toast(T('¡Listo! Guardamos tus medidas con tu compra.', '¡Listo! Hemos guardado tus medidas con tu compra.'));
+      thanks();
+    } catch (ex) { toast(ex.message); }
+  };
+  draw();
 }
 
 // Vuelta desde Mercado Pago (?mp=N&payment_id=…) o link de pago del mail (?pagar=N&k=…)
