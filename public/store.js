@@ -592,7 +592,7 @@ async function product(slug) {
   (p.options || []).forEach(o => { if (o.values.length === 1) opt[o.name] = o.values[0]; });
   const assist = (p.measure_fields || []).length > 0; // prendas: al agregar se abre el asistente de talles
   const current = () => (custom ? null : p.variants.length ? p.variants.find(v => v.color === color && v.size === size) : null);
-  const missing = () => (colors.length && !color ? 'color' : ((p.options || []).find(o => !opt[o.name]) || {}).name || (!assist && !custom && p.variants.length && sizes.length && !size ? 'talla' : ''));
+  const missing = () => (colors.length && !color ? 'color' : ((p.options || []).find(o => !opt[o.name]) || {}).name || (!custom && p.variants.length && sizes.length && !size ? 'talla' : ''));
   const needMsg = m => m === 'color' ? T('Elegí un color', 'Elige un color') : m === 'talla' ? T('Elegí una talla', 'Elige una talla') : T('Elegí ', 'Elige ') + m.toLowerCase();
   const related = PRODUCTS.filter(x => x.id !== p.id && x.category_slug === p.category_slug).concat(PRODUCTS.filter(x => x.id !== p.id && x.category_slug !== p.category_slug)).slice(0, 4);
   document.title = p.name + ' — Juana Love Macramé';
@@ -644,7 +644,7 @@ async function product(slug) {
           const v = p.variants.find(v => v.size === z && v.color === color), ok = okStock(v), enc = v && v.stock === 0 && p.made_to_order;
           return `<button class="size ${!custom && z === size ? 'active' : ''}" data-z="${esc(z)}" ${ok ? '' : 'disabled'} ${enc ? 'title="Por encargo"' : ''}>${esc(z)}${enc ? '<small class="size-mto">encargo</small>' : ''}</button>`; }).join('') : p.custom_size && assist ? `<button class="size ${!custom ? 'active' : ''}" data-z="">${T('Estándar', 'Estándar')}</button>` : ''}${p.custom_size && assist ? `<button class="size size-custom ${custom ? 'active' : ''}" data-custom="1">✎ ${T('A medida', 'A medida')}</button>` : ''}</div>
         ${custom ? `<p class="muted" style="font-size:13px;margin:-6px 0 14px">${T('Se teje a tu medida', 'Se teje a tu medida')}${p.mto_days ? ` (${T('lista en', 'lista en')} ${esc(p.mto_days)} + ${T('envío', 'envío')})` : ''}. ${T('Al agregarla te pedimos tus medidas.', 'Al añadirla te pedimos tus medidas.')}</p>` : ''}
-        ${assist ? `<button type="button" class="chart-link" id="helpSize" style="margin:-4px 0 14px">${sizes.length <= 1 ? T('Talla única: cargá tus medidas y la ajustamos a tu cuerpo', 'Talla única: indica tus medidas y la ajustamos a tu cuerpo') : T('¿No sabés tu talle? Te ayudamos a elegirlo', '¿No sabes tu talla? Te ayudamos a elegirla')}</button>` : ''}` : ''}
+        ${assist ? `<button type="button" class="chart-link" id="helpSize" style="margin:-4px 0 14px">${T('Cargá tus medidas para confeccionar tu prenda', 'Indica tus medidas para confeccionar tu prenda')}</button>` : ''}` : ''}
       ${(p.options || []).map(o => `<div class="sizes-label">${esc(o.name)}: <b>${esc(opt[o.name] || T('elegí una opción', 'elige una opción'))}</b></div>
         <div class="sizes ${nudge && m === o.name ? 'nudge' : ''}">${o.values.map(v => `<button class="size opt ${opt[o.name] === v ? 'active' : ''}" data-on="${esc(o.name)}" data-ov="${esc(v)}">${esc(v)}</button>`).join('')}</div>`).join('')}`;
     $('#opts').querySelectorAll('[data-c]').forEach(b => b.onclick = () => {
@@ -710,39 +710,16 @@ async function product(slug) {
 // ---------- Asistente de talles ----------
 // Pide altura, peso y las medidas que importan para ese tipo de prenda, cómo le gusta que le quede,
 // y recomienda un talle con la tabla de talles del producto (o que se teja a su medida).
-const FIT_SHIFT = { 'Muy ajustada': -4, 'Ajustada': -2, 'Normal': 0, 'Suelta': 3, 'Muy suelta': 6 };
-const FIT_NAMES = Object.keys(FIT_SHIFT);
-const COL_KEY = [[/bajo/, 'bajo_busto'], [/busto|pecho/, 'busto'], [/cintura/, 'cintura'], [/cadera/, 'cadera'], [/espalda/, 'espalda'], [/hombro/, 'hombros'], [/brazo/, 'brazo']];
-function recommendSize(p, vals, fit, allowed) {
-  const c = p.size_chart; if (!c) return null;
-  const keys = c.columns.map((h, j) => j ? ((COL_KEY.find(([r]) => r.test(h.toLowerCase())) || [])[1] || null) : null);
-  const used = keys.filter(k => k && Number(vals[k]) > 0);
-  if (!used.length) return null;
-  const sh = FIT_SHIFT[fit] || 0;
-  let best = null;
-  for (const row of c.rows) {
-    const name = String(row[0] || '').trim();
-    if (!name || (allowed.length && !allowed.includes(name))) continue;
-    let off = 0, n = 0;
-    keys.forEach((k, j) => {
-      if (!k || !(Number(vals[k]) > 0)) return;
-      const nums = String(row[j] || '').match(/\d+(?:[.,]\d+)?/g); if (!nums) return;
-      const lo = parseFloat(nums[0].replace(',', '.')), hi = parseFloat((nums[1] || nums[0]).replace(',', '.')) + (nums[1] ? 0 : 1);
-      const v = Number(String(vals[k]).replace(',', '.')) + (k === 'espalda' || k === 'hombros' ? 0 : sh);
-      off += v < lo ? lo - v : v > hi ? v - hi : 0; n++;
-    });
-    if (n && (!best || off / n < best.avg)) best = { size: name, avg: off / n };
-  }
-  return best;
-}
+const FIT_NAMES = ['Muy ajustada', 'Ajustada', 'Normal', 'Suelta', 'Muy suelta'];
 function sizeAssistant(p, ctx, done) {
   const fields = p.measure_fields || [], body = fields.filter(f => !['altura', 'peso'].includes(f.key));
   let saved = {}; try { saved = JSON.parse(localStorage.getItem('jl_measures') || '{}'); } catch {}
   const vals = {}; fields.forEach(f => { vals[f.key] = saved[f.key] || ''; });
   let fit = saved.fit || 'Normal', note = '', step = 0, custom = ctx.custom;
   const steps = ['base', 'body', 'fit', 'result'];
+  if (!ctx.size && ctx.single) ctx.size = ctx.sizes[0] || '';
   const el = document.createElement('div'); el.className = 'sa-wrap';
-  el.innerHTML = `<div class="sa-back" data-x></div><aside class="sa" role="dialog" aria-label="${T('Encontrá tu talle', 'Encuentra tu talla')}">
+  el.innerHTML = `<div class="sa-back" data-x></div><aside class="sa" role="dialog" aria-label="${T('Tus medidas', 'Tus medidas')}">
     <div class="sa-top"><button class="sa-prev" aria-label="Volver">←</button><div class="sa-bar"><i></i></div><button class="sa-close" data-x aria-label="Cerrar">×</button></div>
     <div class="sa-body"></div><div class="sa-foot"></div></aside>`;
   document.body.appendChild(el); document.body.style.overflow = 'hidden';
@@ -766,14 +743,14 @@ function sizeAssistant(p, ctx, done) {
     const k = steps[step], body_ = el.querySelector('.sa-body'), foot = el.querySelector('.sa-foot');
     el.querySelector('.sa-bar i').style.width = ((step + 1) / steps.length * 100) + '%';
     el.querySelector('.sa-prev').style.visibility = step ? 'visible' : 'hidden';
-    const alt = `<div class="sa-alt"><button class="sa-link" data-wa>${T('Prefiero pasar mis medidas por WhatsApp', 'Prefiero enviar mis medidas por WhatsApp')}</button>${(ctx.size || ctx.single) && !custom ? `<button class="sa-link" data-skip>${ctx.single ? T('Omitir este paso', 'Omitir este paso') : `${T('Omitir, ya elegí talle', 'Omitir, ya elegí talla')} ${esc(ctx.size)}`}</button>` : ''}</div>`;
+    const alt = `<div class="sa-alt"><button class="sa-link" data-wa>${T('Prefiero pasar mis medidas por WhatsApp', 'Prefiero enviar mis medidas por WhatsApp')}</button>${!custom ? `<button class="sa-link" data-skip>${T('Omitir este paso', 'Omitir este paso')}</button>` : ''}</div>`;
     if (k === 'base') {
-      body_.innerHTML = `<p class="sa-kick">${esc(p.name)}</p><h3>${custom ? T('Tus medidas para tejerla', 'Tus medidas para tejerla') : ctx.single ? T('Tus medidas', 'Tus medidas') : T('Encontrá tu talle', 'Encuentra tu talla')}</h3>
-        <p class="sa-sub">${ctx.single ? T('Es talla única: con tus medidas ajustamos la prenda a tu cuerpo.', 'Es talla única: con tus medidas ajustamos la prenda a tu cuerpo.') : T('Con 3 pasos te recomendamos el talle ideal.', 'Con 3 pasos te recomendamos la talla ideal.')}</p>
+      body_.innerHTML = `<p class="sa-kick">${esc(p.name)}</p><h3>${T('Tus medidas', 'Tus medidas')}</h3>
+        <p class="sa-sub">${T('Las guardamos con tu compra para confeccionar tu prenda.', 'Las guardamos con tu compra para confeccionar tu prenda.')}</p>
         ${fields.filter(f => f.key === 'altura' || f.key === 'peso').map(num).join('')}${alt}`;
       foot.innerHTML = `<button class="btn block" data-next>${T('Continuar', 'Continuar')}</button>`;
     } else if (k === 'body') {
-      body_.innerHTML = `<h3>${T('Tus medidas', 'Tus medidas')}</h3><p class="sa-sub">${custom ? T('Completá al menos una. Medite con un centímetro, sin ajustar.', 'Completa al menos una. Mídete con una cinta, sin apretar.') : T('Son opcionales, pero con ellas la recomendación es mucho más precisa.', 'Son opcionales, pero con ellas la recomendación es mucho más precisa.')}</p>
+      body_.innerHTML = `<h3>${T('Tus medidas', 'Tus medidas')}</h3><p class="sa-sub">${custom ? T('Completá al menos una. Medite con un centímetro, sin ajustar.', 'Completa al menos una. Mídete con una cinta, sin apretar.') : T('Medite con un centímetro, sin ajustar. Completá las que puedas.', 'Mídete con una cinta, sin apretar. Completa las que puedas.')}</p>
         ${body.map(num).join('')}${alt}`;
       foot.innerHTML = `<button class="btn block" data-next>${T('Continuar', 'Continuar')}</button>`;
     } else if (k === 'fit') {
@@ -781,47 +758,22 @@ function sizeAssistant(p, ctx, done) {
       body_.innerHTML = `<h3>${T('¿Cómo te gusta que te quede?', '¿Cómo te gusta que te quede?')}</h3>
         <div class="sa-fit"><input type="range" min="0" max="4" step="1" value="${i}" id="saFit" aria-label="Calce"><div class="sa-fit-l"><span>Ajustada</span><span>Normal</span><span>Suelta</span></div>
         <p class="sa-fit-v" id="saFitV">${esc(fit)}</p></div>${alt}`;
-      foot.innerHTML = `<button class="btn block" data-next>${ctx.single && !custom ? T('Guardar mis medidas', 'Guardar mis medidas') : T('Ver recomendación', 'Ver recomendación')}</button>`;
+      foot.innerHTML = `<button class="btn block" data-next>${T('Continuar', 'Continuar')}</button>`;
       el.querySelector('#saFit').oninput = e => { fit = FIT_NAMES[+e.target.value]; el.querySelector('#saFitV').textContent = fit; };
-    } else if (ctx.single && !custom) {
-      body_.innerHTML = `<h3>${T('¡Listo!', '¡Listo!')}</h3>
-        <p class="sa-sub">${T('Guardamos tus medidas para cuando hagas la compra. Quedan registradas con tu pedido y las usamos para confeccionar tu prenda.', 'Hemos guardado tus medidas para cuando realices la compra. Quedan registradas con tu pedido y las usamos para confeccionar tu prenda.')}</p>
-        ${measSummary()}
-        <label class="sa-f" style="margin-top:22px"><span>${T('¿Algo más que quieras contarnos?', '¿Algo más que quieras contarnos?')} <small>(${T('opcional', 'opcional')})</small></span><textarea id="saNote" rows="2" maxlength="500" placeholder="${T('Ej: el largo que te gusta, para cuándo la necesitás…', 'Ej: el largo que te gusta, para cuándo la necesitas…')}"></textarea></label>`;
+    } else {
+      // Final: solo muestra las medidas y avisa que se guardan con la compra
+      const rows = fields.filter(f => vals[f.key]).map(f => `<div class="sa-row"><span>${esc(f.name)}</span><b>${esc(vals[f.key])} ${f.unit}</b></div>`).join('');
+      body_.innerHTML = `<h3>${T('Tus medidas', 'Tus medidas')}</h3>
+        <div class="sa-list">${rows}<div class="sa-row"><span>Calce</span><b>${esc(fit)}</b></div></div>
+        <p class="sa-sub" style="margin-top:18px">${T('Se guardarán con tu compra.', 'Se guardarán con tu compra.')}</p>
+        <label class="sa-f"><span>${T('¿Algo más que quieras contarnos?', '¿Algo más que quieras contarnos?')} <small>(${T('opcional', 'opcional')})</small></span><textarea id="saNote" rows="2" maxlength="500" placeholder="${T('Ej: el largo que te gusta, para cuándo la necesitás…', 'Ej: el largo que te gusta, para cuándo la necesitas…')}">${esc(note)}</textarea></label>`;
       foot.innerHTML = `<button class="btn block" data-add>${T('Agregar al carrito', 'Añadir al carrito')}</button>`;
       el.querySelector('#saNote').oninput = e => { note = e.target.value; };
-      foot.querySelector('[data-add]').onclick = () => finish({ size: ctx.size || ctx.sizes[0] || '', measures: out() });
-    } else {
-      const rec = custom ? null : recommendSize(p, vals, fit, ctx.sizes);
-      const good = rec && rec.avg <= 4, ok_ = rec && rec.avg <= 8;
-      const pick = !custom && (good || ok_) ? rec.size : '';
-      body_.innerHTML = `<h3>${custom ? T('¡Listo! La tejemos a tu medida', '¡Listo! La tejemos a tu medida') : pick ? `${T('Tu talle es', 'Tu talla es')} <span class="sa-size">${esc(pick)}</span>` : T('Te ayudamos a elegir', 'Te ayudamos a elegir')}</h3>
-        <p class="sa-sub">${custom ? T(`La empezamos cuando se confirma el pago${p.mto_days ? ' y está lista en ' + p.mto_days : ''}. Si tenemos dudas, te escribimos.`, `La empezamos cuando se confirma el pago${p.mto_days ? ' y está lista en ' + p.mto_days : ''}. Si tenemos dudas, te escribimos.`)
-          : pick ? (good ? T(`Según tus medidas y un calce ${fit.toLowerCase()}.`, `Según tus medidas y un calce ${fit.toLowerCase()}.`) : T('Es el más cercano a tus medidas, aunque no coincide perfecto.', 'Es la más cercana a tus medidas, aunque no coincide perfecto.') + (p.custom_size ? T(' Si querés, la tejemos a tu medida.', ' Si quieres, la tejemos a tu medida.') : ''))
-          : !p.size_chart ? T('Esta prenda no tiene tabla de talles cargada. Elegí el talle o mandanos tus medidas.', 'Esta prenda no tiene tabla de tallas. Elige la talla o envíanos tus medidas.')
-          : rec ? T('Tus medidas quedan fuera de la tabla.', 'Tus medidas quedan fuera de la tabla.') + (p.custom_size ? T(' Te recomendamos tejerla a tu medida.', ' Te recomendamos tejerla a tu medida.') : '')
-          : T('Para calcularlo necesitamos al menos una medida del cuerpo.', 'Para calcularla necesitamos al menos una medida del cuerpo.')}</p>
-        ${ctx.size && pick && pick !== ctx.size ? `<p class="sa-warn">${T('Habías elegido', 'Habías elegido')} <b>${esc(ctx.size)}</b>.</p>` : ''}
-        ${!custom && ctx.sizes.length ? `<div class="sa-sizes">${ctx.sizes.map(z => `<button class="size ${z === (pick || ctx.size) ? 'active' : ''}" data-z="${esc(z)}">${esc(z)}</button>`).join('')}</div>` : ''}
-        <label class="sa-f"><span>${T('¿Algo más que quieras contarnos?', '¿Algo más que quieras contarnos?')} <small>(${T('opcional', 'opcional')})</small></span><textarea id="saNote" rows="2" maxlength="500" placeholder="${T('Ej: el largo que te gusta, para cuándo la necesitás…', 'Ej: el largo que te gusta, para cuándo la necesitas…')}"></textarea></label>
-        ${measSummary()}`;
-      let chosen = pick || ctx.size || '';
-      const noSizes = !p.variants.length || !ctx.sizes.length;
-      foot.innerHTML = `${custom ? `<button class="btn block" data-custom>${T('Agregar a medida al carrito', 'Añadir a medida al carrito')}</button>`
-        : `<button class="btn block" data-add ${!chosen && !noSizes ? 'disabled' : ''}>${chosen ? T('Agregar talle', 'Añadir talla') + ' ' + esc(chosen) : noSizes ? T('Agregar al carrito', 'Añadir al carrito') : T('Elegí un talle', 'Elige una talla')}</button>
-          ${p.custom_size ? `<button class="btn ghost block" data-custom style="margin-top:8px">${T('Prefiero que la tejan a mi medida', 'Prefiero que la tejan a mi medida')}</button>` : ''}`}
-        <button class="sa-link" data-wa style="margin-top:10px">${T('Prefiero pasar mis medidas por WhatsApp', 'Prefiero enviar mis medidas por WhatsApp')}</button>`;
-      el.querySelector('#saNote').oninput = e => { note = e.target.value; };
-      el.querySelectorAll('.sa-sizes [data-z]').forEach(b => b.onclick = () => { chosen = b.dataset.z; el.querySelectorAll('.sa-sizes .size').forEach(x => x.classList.toggle('active', x === b)); const a = foot.querySelector('[data-add]'); a.disabled = false; a.textContent = T('Agregar talle', 'Añadir talla') + ' ' + chosen; });
-      const add = foot.querySelector('[data-add]'); if (add) add.onclick = () => finish({ size: chosen, measures: out(pick ? { recommended: pick } : {}) });
-      foot.querySelectorAll('[data-custom]').forEach(b => b.onclick = () => {
-        if (!body.some(f => vals[f.key])) { custom = true; step = 1; draw(); toast(T('Completá al menos una medida', 'Completa al menos una medida')); return; }
-        finish({ custom: true, measures: out() });
-      });
+      foot.querySelector('[data-add]').onclick = () => finish({ size: ctx.size, custom, measures: out() });
     }
     el.querySelectorAll('[data-k]').forEach(i => i.oninput = () => { vals[i.dataset.k] = i.value.replace(/[^\d.,]/g, ''); });
     el.querySelectorAll('[data-wa]').forEach(b => b.onclick = wa);
-    el.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => finish({ size: ctx.size || (ctx.single ? ctx.sizes[0] || '' : ''), measures: null }));
+    el.querySelectorAll('[data-skip]').forEach(b => b.onclick = () => finish({ size: ctx.size, measures: null }));
     const nx = foot.querySelector('[data-next]'); if (nx) nx.onclick = next;
     const f1 = body_.querySelector('input'); if (f1 && step < 2) setTimeout(() => f1.focus({ preventScroll: true }), 50);
   };
@@ -853,7 +805,7 @@ function sizeChart(p) {
     <h3>${esc(c.name)}</h3>
     <div class="sc-scroll"><table><thead><tr>${c.columns.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${c.rows.map(r => `<tr>${r.map((x, i) => i ? `<td>${esc(x)}</td>` : `<th>${esc(x)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>
     ${c.note ? `<p class="muted">${esc(c.note)}</p>` : ''}
-    ${(p.measure_fields || []).length ? `<button class="btn block" data-go>${T('Calcular mi talle con mis medidas', 'Calcular mi talla con mis medidas')}</button>` : ''}</div>`;
+    ${(p.measure_fields || []).length ? `<button class="btn block" data-go>${T('Cargar mis medidas', 'Cargar mis medidas')}</button>` : ''}</div>`;
   const close = () => el.remove();
   el.onclick = e => { if (e.target === el) close(); };
   el.querySelector('.sc-x').onclick = close;

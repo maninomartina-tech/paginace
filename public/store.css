@@ -509,3 +509,6 @@ body:has(.drawer.show) .wa-float, body:has(.mobile-nav.show) .wa-float { opacity
 .sa-sum { font-size: 12px; color: var(--gris); max-width: 360px; margin: 0 auto; }
 .sa-foot { padding: 16px 40px 26px; border-top: 1px solid var(--lino); }
 @media (max-width: 640px) { .sa-body { padding: 20px 22px; } .sa-foot { padding: 14px 22px 22px; } .sa-body h3 { font-size: 28px; } }
+.sa-list { max-width: 340px; margin: 6px auto 0; text-align: left; border-top: 1px solid var(--lino); }
+.sa-row { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--lino); font-size: 14px; }
+.sa-row b { font-weight: 600; white-space: nowrap; }

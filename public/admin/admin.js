@@ -243,11 +243,10 @@ async function productForm(id) {
         </div>
         <div class="card"><h2>Talles y medidas</h2>
           <div class="f"><label>Tipo de prenda (qué medidas se piden al agregarla)</label><select name="fit_type">${[['', 'Automático (según nombre y categoría)'], ['superior', 'Parte de arriba: top, remera, camisa'], ['inferior', 'Parte de abajo: falda, short'], ['set', 'Set completo o vestido (arriba y abajo)'], ['hombreras', 'Hombreras'], ['ninguna', 'Accesorio: no pedir medidas']].map(([v, l]) => `<option value="${v}" ${(st.fit_type || '') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-            <div class="hint">Al tocar "Agregar al carrito" se abre el asistente de talles: altura y peso, y además ${'<b>arriba</b>: busto, bajo busto, espalda, cintura · <b>abajo</b>: cintura, cadera, largo · <b>hombreras</b>: hombro a hombro, brazo, busto'}. Con la tabla de talles recomienda el talle.</div></div>
+            <div class="hint">Al tocar "Agregar al carrito" se abre el asistente de talles: altura y peso, y además ${'<b>arriba</b>: busto, bajo busto, espalda, cintura · <b>abajo</b>: cintura, cadera, largo · <b>hombreras</b>: hombro a hombro, brazo, busto'}. Las medidas quedan guardadas en la venta.</div></div>
           <div class="f"><label>Tabla de talles</label><select name="size_chart_id"><option value="">Sin tabla</option>${charts.map(c => `<option value="${c.id}" ${c.id === st.size_chart_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
             <div class="hint">En la prenda aparece el link "Tabla de talles". <a href="#/talles" style="text-decoration:underline">Crear o editar tablas</a></div></div>
           <div class="check"><div><b>Se puede hacer a medida</b><div class="muted" style="font-size:13px">La clienta elige "A medida", carga sus medidas y deja un comentario. Se teje por encargo (no descuenta stock).</div></div><label class="switch"><input type="checkbox" name="custom_size" ${st.custom_size ? 'checked' : ''}><span></span></label></div>
-          <div class="hint">Para que el asistente recomiende bien, las columnas de la tabla tienen que llamarse como las medidas (Busto, Cintura, Cadera, Espalda, Hombros…) y tener rangos (ej: 86-92).</div>
         </div>
       </div>
       <div>
