@@ -1051,8 +1051,8 @@ function thanks() {
 // Después de pagar: "¿Querés completar tus medidas para este pedido?" (Sí / No)
 function measuresAfterPurchase(o) {
   const host = $('#measBox'); if (!host) return;
-  const byId = id => RAW_PRODUCTS.find(p => p.id === id) || PRODUCTS.find(p => p.id === id);
-  const todo = () => (o.items || []).map((it, index) => ({ it, index, p: !it.gift && byId(it.product_id) }))
+  const byId = (id, it) => it.measure_fields ? { id, name: it.name, measure_fields: it.measure_fields, variants: [], custom_size: false } : RAW_PRODUCTS.find(p => p.id === id) || PRODUCTS.find(p => p.id === id);
+  const todo = () => (o.items || []).map((it, index) => ({ it, index, p: !it.gift && byId(it.product_id, it) }))
     .filter(x => x.p && (x.p.measure_fields || []).length && !(x.it.measures && ((x.it.measures.values || []).length || x.it.measures.whatsapp)));
   const draw = () => {
     const list = todo();
@@ -1089,10 +1089,27 @@ function measuresAfterPurchase(o) {
       const r = await api('/api/orders/measures', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: o.number, access: o.access, items }) });
       o.items = r.items; try { sessionStorage.setItem('jl_last_order', JSON.stringify(o)); } catch {}
       toast(T('¡Listo! Guardamos tus medidas con tu compra.', '¡Listo! Hemos guardado tus medidas con tu compra.'));
-      thanks();
+      if (o.standalone) measuresPage(o); else thanks();
     } catch (ex) { toast(ex.message); }
   };
   draw();
+}
+
+// Link del mail: ?medidas=N&k=… → página para cargar las medidas de esa compra
+async function measuresLink() {
+  const q = new URLSearchParams(location.search);
+  history.replaceState(null, '', location.pathname + '#/');
+  try {
+    const o = await api('/api/orders/view', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ number: q.get('medidas'), access: q.get('k') }) });
+    o.standalone = true; measuresPage(o);
+  } catch (ex) { toast(ex.message); location.hash = '#/'; }
+}
+function measuresPage(o) {
+  document.title = 'Tus medidas · Juana Love Macramé';
+  app.innerHTML = `<div class="done"><p class="muted">${T('Compra', 'Compra')} #${o.number}</p><h1>${T('Hola', 'Hola')}, ${esc(String(o.name || '').split(' ')[0])}</h1>
+    <div id="measBox"></div><p style="margin-top:20px"><a href="#/tienda" style="text-decoration:underline">${T('Ir a la tienda', 'Ir a la tienda')}</a></p></div>`;
+  try { sessionStorage.removeItem('jl_meas_no_' + o.number); } catch {}
+  measuresAfterPurchase(o);
 }
 
 // Vuelta desde Mercado Pago (?mp=N&payment_id=…) o link de pago del mail (?pagar=N&k=…)
@@ -1558,5 +1575,6 @@ $('#regionBtn').onclick = () => changeRegion();
   applyRegion(r);
   consentBanner();
   if (new URLSearchParams(location.search).has('mp') || new URLSearchParams(location.search).has('pagar')) { if (await mpReturn()) return; }
+  if (new URLSearchParams(location.search).has('medidas')) { await measuresLink(); return; }
   route();
 })();
