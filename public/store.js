@@ -966,7 +966,7 @@ function checkout() {
     try { localStorage.setItem('jl_customer', JSON.stringify({ ...data, notes: '', accept_terms: '' })); } catch {}
     $('#payBtn').disabled = true; $('#payBtn').textContent = 'Procesando…';
     try {
-      const order = await api('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, region: REGION, sid: SESS.id, source: SESS.src, items: cart.map(i => i.gift ? { gift: i.gift } : { product_id: i.product_id, variant: i.variant, qty: i.qty, options: i.options || {}, ...(i.measures ? { measures: i.measures } : {}), ...(i.custom ? { custom: true, color: i.color || '' } : {}) }) }) });
+      const order = await api('/api/orders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...data, region: REGION, sid: SESS.id, source: SESS.src, ch: SESS.ch, items: cart.map(i => i.gift ? { gift: i.gift } : { product_id: i.product_id, variant: i.variant, qty: i.qty, options: i.options || {}, ...(i.measures ? { measures: i.measures } : {}), ...(i.custom ? { custom: true, color: i.color || '' } : {}) }) }) });
       cart = []; saveCart();
       try { sessionStorage.setItem('jl_last_order', JSON.stringify(order)); } catch {}
       window.__lastOrder = order;
@@ -1368,15 +1368,22 @@ function detectSource() {
   if (!h || h === location.hostname.replace(/^www\./, '')) return 'Directo';
   return pick(h);
 }
+// Canal para comparar Meta y Google: anuncio (utm_medium pago o gclid) u orgánico
+function detectPaid() {
+  const q = new URLSearchParams(location.search);
+  return /^(cpc|ppc|paid|paid_?social|ads?|cpm|display|anuncio)$/i.test((q.get('utm_medium') || '').trim()) || ['gclid', 'gbraid', 'wbraid', 'gad_source'].some(k => q.has(k));
+}
+const channelOf = (src, paid) => src === 'Instagram' || src === 'Facebook' ? (paid ? 'meta_ads' : 'meta_org') : src === 'Google' ? (paid ? 'google_ads' : 'google_org') : 'otros';
 const device = () => /iPad|Tablet/i.test(navigator.userAgent) ? 'Tablet' : /Mobi|Android|iPhone/i.test(navigator.userAgent) ? 'Celular' : 'Computadora';
 let SESS = null;
 try { SESS = JSON.parse(sessionStorage.getItem('jl_sess') || 'null'); } catch {}
-if (!SESS) SESS = { id: Math.random().toString(36).slice(2) + Date.now().toString(36), src: detectSource(), pv: 0, flags: {} };
+if (!SESS) { const paid = detectPaid(); let src = detectSource(); if (['gclid', 'gbraid', 'wbraid', 'gad_source'].some(k => new URLSearchParams(location.search).has(k))) src = 'Google'; SESS = { id: Math.random().toString(36).slice(2) + Date.now().toString(36), src, pv: 0, flags: {}, ch: channelOf(src, paid) }; }
+if (!SESS.ch) SESS.ch = channelOf(SESS.src, false);
 const saveSess = () => { try { sessionStorage.setItem('jl_sess', JSON.stringify(SESS)); } catch {} };
 function track(e, data = {}) {
   if (TRACK_OFF) return;
   if (e === 'add') { data.first = SESS.flags.add ? 0 : 1; SESS.flags.add = 1; saveSess(); }
-  const body = JSON.stringify({ e, ...data });
+  const body = JSON.stringify({ e, ch: SESS.ch, ...data });
   try { if (navigator.sendBeacon && navigator.sendBeacon('/api/t', new Blob([body], { type: 'application/json' }))) return; } catch {}
   fetch('/api/t', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
 }

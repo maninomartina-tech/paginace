@@ -751,6 +751,7 @@ async function sizechartForm(id) {
 async function stats(tab) {
   setNav('estadisticas', 'Estadísticas');
   if (tab === 'google') return statsGoogle();
+  if (tab === 'canales') return statsChannels();
   let days = Number(localStorage.getItem('jl_stdays')) || 30;
   const load = async () => {
     const d = await api('/api/admin/stats?days=' + days), t = d.totals;
@@ -792,7 +793,51 @@ async function stats(tab) {
   await load();
 }
 
-const statTabs = on => `<div class="seg" style="margin:0 8px 0 0">${[['tienda', 'Tienda', '#/estadisticas'], ['google', 'Google', '#/estadisticas/google']].map(([k, l, h]) => `<a href="${h}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</div>`;
+const statTabs = on => `<div class="seg" style="margin:0 8px 0 0">${[['tienda', 'Tienda', '#/estadisticas'], ['canales', 'Meta vs Google', '#/estadisticas/canales'], ['google', 'Google', '#/estadisticas/google']].map(([k, l, h]) => `<a href="${h}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</div>`;
+// Estadísticas → Meta vs Google: los dos canales lado a lado, con los datos propios de la tienda
+async function statsChannels() {
+  let days = Number(localStorage.getItem('jl_stdays')) || 30;
+  view.innerHTML = `<div class="ph"><h1>Estadísticas</h1><div class="actions">${statTabs('canales')}<div class="seg" id="stSeg">${[7, 30, 90].map(n => `<button data-d="${n}" class="${n === days ? 'on' : ''}">${n} días</button>`).join('')}</div></div></div><div id="chBody"><div class="card">Cargando…</div></div>`;
+  const nf = new Intl.NumberFormat('es-AR');
+  const money = rev => Object.entries(rev).map(([c, v]) => new Intl.NumberFormat(c === 'ARS' ? 'es-AR' : 'es-ES', { style: 'currency', currency: c, maximumFractionDigits: c === 'ARS' ? 0 : 2 }).format(v)).join(' + ') || '—';
+  const pct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+  const sum = (...xs) => { const o = { sessions: 0, add: 0, checkout: 0, orders: 0, paid: 0, revenue: {} }; xs.forEach(x => { for (const k of ['sessions', 'add', 'checkout', 'orders', 'paid']) o[k] += x[k]; for (const [c, v] of Object.entries(x.revenue)) o.revenue[c] = Math.round(((o.revenue[c] || 0) + v) * 100) / 100; }); return o; };
+  const load = async () => {
+    const [d, s] = await Promise.all([api('/api/admin/stats?days=' + days), api('/api/admin/settings')]);
+    const c = d.channels, meta = sum(c.meta_ads, c.meta_org), google = sum(c.google_ads, c.google_org), total = d.totals.sessions;
+    const col = (name, cls, x, ads, org, ok, okTxt) => `<div class="card ch-col ${cls}"><div class="ch-head"><b>${name}</b><span class="tag ${ok ? 'ok' : 'warn'}">${okTxt}</span></div>
+      <div class="ch-big"><div><div class="l">Visitas</div><div class="v">${nf.format(x.sessions)}</div><div class="s">${pct(x.sessions, total)} del total</div></div>
+        <div><div class="l">Ventas</div><div class="v">${nf.format(x.orders)}</div><div class="s">${nf.format(x.paid)} pagadas</div></div>
+        <div><div class="l">Facturado</div><div class="v sm">${money(x.revenue)}</div><div class="s">solo pagadas</div></div></div>
+      <div class="ch-fun">${[['Visitas', x.sessions], ['Agregaron al carrito', x.add], ['Empezaron el pago', x.checkout], ['Compraron', x.orders]].map(([l, v]) => `<div class="hb"><span class="hb-l">${l}</span><span class="hb-t"><i style="width:${x.sessions ? Math.max(2, v / x.sessions * 100) : 0}%"></i></span><span class="hb-v">${nf.format(v)}</span></div>`).join('')}</div>
+      <div class="ch-kpis"><span>Conversión <b>${pct(x.orders, x.sessions)}</b></span><span>Carrito abandonado <b>${x.add ? Math.max(0, Math.round((1 - x.orders / x.add) * 100)) + '%' : '—'}</b></span></div>
+      <table class="ch-split"><tr><th></th><th>Visitas</th><th>Carrito</th><th>Ventas</th><th>Facturado</th></tr>
+        ${[['Anuncios', ads], ['Orgánico', org]].map(([l, y]) => `<tr><td>${l}</td><td>${nf.format(y.sessions)}</td><td>${nf.format(y.add)}</td><td>${nf.format(y.orders)}</td><td>${money(y.revenue)}</td></tr>`).join('')}</table></div>`;
+    const mx = Math.max(1, ...d.ch_series.map(x => Math.max(x.meta, x.google)));
+    const fmtD = x => new Date(x + 'T12:00:00').toLocaleDateString('es-AR', { day: 'numeric', month: 'short' });
+    const win = (a, b) => a === b ? '=' : a > b ? 'Meta' : 'Google';
+    view.querySelector('#chBody').innerHTML = `
+      <div class="grid2c">${col('Meta <small>Instagram + Facebook</small>', 'meta', meta, c.meta_ads, c.meta_org, !!s.meta_pixel_id, s.meta_pixel_id ? 'Píxel conectado' : 'Sin píxel')}
+        ${col('Google <small>Búsqueda + Ads</small>', 'google', google, c.google_ads, c.google_org, true, 'Tag Manager')}</div>
+      <div class="card"><h2>Visitas por día <small><span class="ch-key meta"></span> Meta <span class="ch-key google"></span> Google</small></h2>
+        <div class="vchart ch-chart">${d.ch_series.map(x => `<div class="vc" title="${fmtD(x.date)}: Meta ${x.meta} · Google ${x.google}"><i class="m" style="height:${x.meta / mx * 100}%"></i><i class="g" style="height:${x.google / mx * 100}%"></i></div>`).join('')}</div>
+        <div class="vaxis"><span>${fmtD(d.ch_series[0].date)}</span><span>${fmtD(d.ch_series[d.ch_series.length - 1].date)}</span></div></div>
+      <div class="card"><h2>Quién rinde más <small>últimos ${days} días</small></h2>
+        <table class="ch-split ch-cmp"><tr><th></th><th>Meta</th><th>Google</th><th>Gana</th></tr>
+          ${[['Visitas', meta.sessions, google.sessions], ['Agregaron al carrito', meta.add, google.add], ['Ventas', meta.orders, google.orders]].map(([l, a, b]) => `<tr><td>${l}</td><td>${nf.format(a)}</td><td>${nf.format(b)}</td><td><b>${win(a, b)}</b></td></tr>`).join('')}
+          <tr><td>Conversión</td><td>${pct(meta.orders, meta.sessions)}</td><td>${pct(google.orders, google.sessions)}</td><td><b>${meta.sessions && google.sessions ? win(meta.orders / meta.sessions, google.orders / google.sessions) : '—'}</b></td></tr>
+          <tr><td>Resto (directo, WhatsApp, TikTok…)</td><td colspan="3">${nf.format(c.otros.sessions)} visitas · ${nf.format(c.otros.orders)} ventas</td></tr></table>
+        <p class="hint" style="margin-top:12px">Son datos de la propia tienda: cuentan a todas las personas, hayan aceptado las cookies o no. Meta y Google en sus paneles van a mostrar menos, porque solo ven a quien aceptó.</p></div>
+      <div class="card"><h2>Para separar anuncios de orgánico</h2>
+        <ol class="g-steps"><li><b>Anuncios de Meta:</b> en cada anuncio → <b>Parámetros de URL</b> → <code>utm_source=instagram&amp;utm_medium=paid</code> (o <code>facebook</code>).</li>
+        <li><b>Google Ads:</b> se detecta solo (el clic trae <code>gclid</code>). Dejá activado el "etiquetado automático" en Google Ads.</li>
+        <li><b>Publicaciones e historias:</b> el link de la bio o de una historia cuenta como <b>orgánico</b>. Si querés distinguir campañas, sumale <code>utm_campaign=nombre</code>.</li></ol>
+        <p class="hint" style="margin-top:10px">Lo que esto no muestra es cuánto gastaste en anuncios (y cuánto vuelve por cada peso invertido). Eso se lee de las cuentas publicitarias de Meta y Google y requiere conectarlas aparte.</p></div>`;
+  };
+  view.querySelectorAll('#stSeg [data-d]').forEach(b => b.onclick = () => { days = Number(b.dataset.d); localStorage.setItem('jl_stdays', days); view.querySelectorAll('#stSeg button').forEach(x => x.classList.toggle('on', x === b)); load(); });
+  await load();
+}
+
 // Estadísticas → Google: estado de Tag Manager, consentimiento y el informe de Looker Studio
 async function statsGoogle() {
   view.innerHTML = `<div class="ph"><h1>Estadísticas</h1><div class="actions">${statTabs('google')}</div></div><div id="gBody"><div class="card">Cargando…</div></div>`;
