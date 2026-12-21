@@ -1434,6 +1434,12 @@ function adEvent(ev, x, qty = 1) {
     if (window.gtag) gtag('event', 'purchase', { transaction_id: String(x.number), value: x.total, currency: x.currency });
   }
 }
+// Netlify a veces inyecta un cartel "Powered by Netlify" (iframe) que tapa el botón de WhatsApp: se quita
+(function hideNetlifyBadge() {
+  const kill = () => document.querySelectorAll('#nl-badge-frame, iframe[id^="nl-badge"], .nl-wrap').forEach(e => e.remove());
+  kill();
+  try { new MutationObserver(kill).observe(document.documentElement, { childList: true, subtree: true }); } catch {}
+})();
 const HAS_GTM = () => !!document.querySelector('script[src*="googletagmanager.com/gtm.js"]');
 // Modo de consentimiento de Google: Tag Manager solo mide/guarda cookies si la clienta aceptó
 function googleConsent(ok) {

@@ -515,3 +515,6 @@ body:has(.drawer.show) .wa-float, body:has(.mobile-nav.show) .wa-float { opacity
 .sa-list { max-width: 340px; margin: 6px auto 0; text-align: left; border-top: 1px solid var(--lino); }
 .sa-row { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--lino); font-size: 14px; }
 .sa-row b { font-weight: 600; white-space: nowrap; }
+
+/* Cartel "Powered by Netlify" que inyecta Netlify: no se muestra */
+#nl-badge-frame, iframe[id^="nl-badge"], .nl-wrap, #nl-badge, #nl-card { display: none !important; visibility: hidden !important; pointer-events: none !important; }

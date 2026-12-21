@@ -275,3 +275,6 @@ tr.click:hover td { background: #FBF8F4; }
 #chBody > .grid2c { margin-bottom: 16px; }
 @media (max-width: 700px) { .ph .actions .seg { flex-wrap: nowrap; margin-bottom: 8px; } .ph .actions .seg a, .ph .actions .seg button { padding: 7px 10px; font-size: 13px; white-space: nowrap; } }
 @media (max-width: 700px) { .ph .actions { flex-wrap: wrap; } }
+
+/* Cartel "Powered by Netlify" que inyecta Netlify: no se muestra */
+#nl-badge-frame, iframe[id^="nl-badge"], .nl-wrap, #nl-badge, #nl-card { display: none !important; visibility: hidden !important; pointer-events: none !important; }
