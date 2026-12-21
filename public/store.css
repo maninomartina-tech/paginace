@@ -518,3 +518,11 @@ body:has(.drawer.show) .wa-float, body:has(.mobile-nav.show) .wa-float { opacity
 
 /* Cartel "Powered by Netlify" que inyecta Netlify: no se muestra */
 #nl-badge-frame, iframe[id^="nl-badge"], .nl-wrap, #nl-badge, #nl-card { display: none !important; visibility: hidden !important; pointer-events: none !important; }
+.meas-line { align-items: center; cursor: default; }
+.meas-line img { width: 52px; height: 64px; object-fit: cover; flex: none; }
+.meas-line > div { flex: 1; min-width: 0; }
+.meas-line small { display: block; }
+.meas-line .meas-ok { color: var(--oliva, #5d6b3f); margin-top: 4px; line-height: 1.4; }
+.meas-line .btn.sm { padding: 9px 14px; font-size: 12px; flex: none; }
+.meas-line.is-ok { background: #f6f0e6; }
+@media (max-width: 600px) { .meas-line { flex-wrap: wrap; } .meas-line .btn.sm { width: 100%; } }
