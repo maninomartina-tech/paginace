@@ -1385,6 +1385,7 @@ function pageView(h) {
   const path = '/' + h.split('/').filter(Boolean).join('/');
   if (path === lastPath) return; lastPath = path;
   let ret = 0; try { if (consentOk()) { ret = localStorage.getItem('jl_seen') ? 1 : 0; localStorage.setItem('jl_seen', '1'); } } catch {}
+  if (window.dataLayer) dataLayer.push({ event: 'jl_page_view', page_path: path, page_location: location.href, page_title: document.title });
   track('pv', { path, first: SESS.pv === 0 ? 1 : 0, src: SESS.src, dev: device(), region: REGION, ret: SESS.pv === 0 ? ret : 0 });
   SESS.pv++; if (SESS.pv === 2) track('engaged'); saveSess();
   if (window.fbq) fbq('track', 'PageView');
@@ -1403,10 +1404,11 @@ function loadAdTags() {
     !function (f, b, e, v, n, t, x) { if (f.fbq) return; n = f.fbq = function () { n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments); }; if (!f._fbq) f._fbq = n; n.push = n; n.loaded = !0; n.version = '2.0'; n.queue = []; t = b.createElement(e); t.async = !0; t.src = v; x = b.getElementsByTagName(e)[0]; x.parentNode.insertBefore(t, x); }(window, document, 'script', 'https://connect.facebook.net/en_US/fbevents.js');
     fbq('init', s.meta_pixel_id); fbq('track', 'PageView');
   }
-  if (s.ga4_id && !window.gtag) {
+  if (s.ga4_id && !window.__jlGa4) { // GA4 directo (si además está en Tag Manager, dejá este campo vacío para no contar doble)
+    window.__jlGa4 = true;
     const t = document.createElement('script'); t.async = true; t.src = 'https://www.googletagmanager.com/gtag/js?id=' + encodeURIComponent(s.ga4_id); document.head.appendChild(t);
-    window.dataLayer = window.dataLayer || []; window.gtag = function () { dataLayer.push(arguments); };
-    gtag('js', new Date()); gtag('config', s.ga4_id);
+    window.dataLayer = window.dataLayer || []; if (!window.gtag) { window.gtag = function () { dataLayer.push(arguments); }; gtag('js', new Date()); }
+    gtag('config', s.ga4_id);
   }
 }
 // Eventos para Meta y Google (solo si se cargaron)
@@ -1425,20 +1427,28 @@ function adEvent(ev, x, qty = 1) {
     if (window.gtag) gtag('event', 'purchase', { transaction_id: String(x.number), value: x.total, currency: x.currency });
   }
 }
+const HAS_GTM = () => !!document.querySelector('script[src*="googletagmanager.com/gtm.js"]');
+// Modo de consentimiento de Google: Tag Manager solo mide/guarda cookies si la clienta aceptó
+function googleConsent(ok) {
+  if (!window.gtag) return;
+  const v = ok ? 'granted' : 'denied';
+  gtag('consent', 'update', { ad_storage: v, ad_user_data: v, ad_personalization: v, analytics_storage: v });
+  if (ok && window.dataLayer) dataLayer.push({ event: 'jl_consent_granted' });
+}
 function consentBanner() {
   const s = STORE.settings;
-  if (!s.meta_pixel_id && !s.ga4_id) return; // sin píxel no hace falta preguntar
+  if (!s.meta_pixel_id && !s.ga4_id && !HAS_GTM()) return; // sin herramientas de terceros no hace falta preguntar
   let c = null; try { c = localStorage.getItem('jl_consent'); } catch {}
   if (c === 'si') return loadAdTags();
   if (c === 'no' || $('#cookieBar')) return;
   const bar = document.createElement('div'); bar.id = 'cookieBar'; bar.className = 'cookie-bar';
-  const who = [s.meta_pixel_id && 'Meta', s.ga4_id && 'Google'].filter(Boolean).join(' y ');
+  const who = [s.meta_pixel_id && 'Meta', (s.ga4_id || HAS_GTM()) && 'Google'].filter(Boolean).join(' y ');
   bar.innerHTML = `<p>Usamos cookies propias y de terceros (${who}) para medir las visitas y mostrarte publicidad que te interese. <a href="#/privacidad">${T('Más info', 'Más información')}</a></p>
     <div><button class="btn ghost" data-c="no">${T('Rechazar', 'Rechazar')}</button><button class="btn" data-c="si">${T('Aceptar', 'Aceptar')}</button></div>`;
-  bar.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { try { localStorage.setItem('jl_consent', b.dataset.c); } catch {} bar.remove(); if (b.dataset.c === 'si') loadAdTags(); });
+  bar.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { try { localStorage.setItem('jl_consent', b.dataset.c); } catch {} bar.remove(); track('consent', { v: b.dataset.c }); googleConsent(b.dataset.c === 'si'); if (b.dataset.c === 'si') loadAdTags(); });
   document.body.appendChild(bar);
 }
-window.cookieSettings = () => { try { localStorage.removeItem('jl_consent'); } catch {} consentBanner(); };
+window.cookieSettings = () => { try { localStorage.removeItem('jl_consent'); } catch {} googleConsent(false); consentBanner(); };
 
 function route() {
   window.onCartChange = null;

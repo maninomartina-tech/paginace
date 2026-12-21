@@ -748,8 +748,9 @@ async function sizechartForm(id) {
 }
 
 // ---------- Estadísticas ----------
-async function stats() {
+async function stats(tab) {
   setNav('estadisticas', 'Estadísticas');
+  if (tab === 'google') return statsGoogle();
   let days = Number(localStorage.getItem('jl_stdays')) || 30;
   const load = async () => {
     const d = await api('/api/admin/stats?days=' + days), t = d.totals;
@@ -785,10 +786,50 @@ async function stats() {
       </div>
       <div class="card"><h2>Edad y género</h2><p style="font-size:14px;line-height:1.6">La tienda no puede saber la edad de quien entra. Eso lo calculan Meta y Google con sus propios datos: ${d.pixel ? '✅ el píxel de Meta está conectado. Lo ves en <b>Meta Business Suite → Estadísticas → Público</b> y en el Administrador de anuncios.' : 'conectá el <b>píxel de Meta</b> en Configuración → General para verlo en Meta Business Suite.'} ${d.ga4 ? '✅ Google Analytics está conectado (Informes → Usuario → Datos demográficos).' : ''}</p></div>`;
   };
-  view.innerHTML = `<div class="ph"><h1>Estadísticas</h1><div class="actions"><div class="seg" id="stSeg">${[7, 30, 90].map(n => `<button data-d="${n}" class="${n === days ? 'on' : ''}">${n} días</button>`).join('')}</div></div></div><div id="stBody"><div class="empty">Cargando…</div></div>
+  view.innerHTML = `<div class="ph"><h1>Estadísticas</h1><div class="actions">${statTabs('tienda')}<div class="seg" id="stSeg">${[7, 30, 90].map(n => `<button data-d="${n}" class="${n === days ? 'on' : ''}">${n} días</button>`).join('')}</div></div></div><div id="stBody"><div class="empty">Cargando…</div></div>
     <p class="hint" style="margin-top:12px">Datos anónimos: no se guardan nombres, emails ni IP. Para saber qué publicación de Instagram trae más visitas, compartí los links con <b>?utm_source=instagram</b> al final (ej: juanalovemacrame.com/?utm_source=instagram).</p>`;
   view.querySelectorAll('#stSeg [data-d]').forEach(b => b.onclick = () => { days = Number(b.dataset.d); localStorage.setItem('jl_stdays', days); view.querySelectorAll('#stSeg button').forEach(x => x.classList.toggle('on', x === b)); load(); });
   await load();
+}
+
+const statTabs = on => `<div class="seg" style="margin:0 8px 0 0">${[['tienda', 'Tienda', '#/estadisticas'], ['google', 'Google', '#/estadisticas/google']].map(([k, l, h]) => `<a href="${h}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</div>`;
+// Estadísticas → Google: estado de Tag Manager, consentimiento y el informe de Looker Studio
+async function statsGoogle() {
+  view.innerHTML = `<div class="ph"><h1>Estadísticas</h1><div class="actions">${statTabs('google')}</div></div><div id="gBody"><div class="card">Cargando…</div></div>`;
+  const [s, d, html] = await Promise.all([api('/api/admin/settings'), api('/api/admin/stats?days=30'), fetch(location.pathname.endsWith('admin.html') ? 'index.html' : '/', { cache: 'no-store' }).then(r => r.text()).catch(() => '')]);
+  const gtm = (html.match(/GTM-[A-Z0-9]{4,12}/) || [''])[0];
+  const t = d.totals, ans = t.consent_yes + t.consent_no, rate = ans ? Math.round(t.consent_yes / ans * 100) : null;
+  const row = (ok, title, txt) => `<div class="g-row"><span class="g-dot ${ok === true ? 'ok' : ok === false ? 'bad' : 'warn'}"></span><div><b>${title}</b><div class="muted" style="font-size:13px">${txt}</div></div></div>`;
+  view.querySelector('#gBody').innerHTML = `
+    <div class="stats">
+      <div class="stat"><div class="l">Google Tag Manager</div><div class="v" style="font-size:20px">${gtm ? esc(gtm) : 'No detectado'}</div><div class="s">${gtm ? 'instalado en todas las páginas' : 'falta subir la última versión'}</div></div>
+      <div class="stat hl"><div class="l">Aceptaron cookies</div><div class="v">${rate == null ? '—' : rate + '%'}</div><div class="s">${ans ? `${t.consent_yes} de ${ans} respuestas (30 días)` : 'todavía sin respuestas'}</div></div>
+      <div class="stat"><div class="l">Visitas que Google puede medir</div><div class="v">${rate == null ? '—' : '≈ ' + Math.round(t.sessions * rate / 100)}</div><div class="s">de ${t.sessions} visitas reales (menú Tienda)</div></div>
+      <div class="stat"><div class="l">Google Analytics 4</div><div class="v" style="font-size:20px">${s.ga4_id ? esc(s.ga4_id) : 'Desde Tag Manager'}</div><div class="s">${s.ga4_id ? 'cargado directo en la tienda' : 'se configura dentro de GTM'}</div></div>
+    </div>
+    ${s.looker_url ? `<div class="card" style="padding:0;overflow:hidden"><iframe src="${esc(s.looker_url)}" class="looker" title="Informe de Google" allowfullscreen sandbox="allow-storage-access-by-user-activation allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"></iframe></div>
+      <p class="hint" style="margin:-6px 0 16px">Si el informe no se ve, abrí <a href="${esc(s.looker_url.replace('/embed/', '/'))}" target="_blank" rel="noopener">el informe en Google</a> con la cuenta que lo creó, o revisá que esté compartido.</p>`
+    : `<div class="card"><h2>Tu informe de Google, acá adentro</h2><p style="font-size:14px;line-height:1.7">Google no deja leer sus números desde otra web sin una conexión técnica aparte. La forma simple es un <b>informe de Looker Studio</b> (gratis) que se ve en esta pestaña:</p>
+      <ol class="g-steps"><li>Entrá a <a href="https://lookerstudio.google.com" target="_blank" rel="noopener">lookerstudio.google.com</a> con la cuenta de Google de la tienda → <b>Crear → Informe</b> → conector <b>Google Analytics</b> → elegí la propiedad de la tienda.</li>
+      <li>Usá una plantilla (por ejemplo, la de "GA4") o agregá gráficos: usuarios, país, fuente de tráfico, edad, género, dispositivo.</li>
+      <li><b>Archivo → Insertar informe → Habilitar inserción</b>, y en <b>Compartir</b> dale acceso a tu cuenta de Google.</li>
+      <li>Copiá el link y pegalo en <a href="#/config">Configuración → General → "Informe de Looker Studio"</a>.</li></ol></div>`}
+    <div class="grid2c">
+      <div class="card"><h2>Estado de la instalación</h2>
+        ${row(!!gtm, 'Tag Manager en la tienda', gtm ? `El contenedor ${esc(gtm)} carga en el &lt;head&gt; de todas las páginas.` : 'No se encontró en la tienda publicada. Subí la última versión.')}
+        ${row(true, 'Modo de consentimiento', 'Google arranca con todo "denegado" y se habilita solo si la persona acepta las cookies.')}
+        ${row(true, 'Páginas vistas de la tienda', 'Cada cambio de página manda <b>page_view</b> a Google y el evento <b>jl_page_view</b> a Tag Manager (la tienda no recarga la página).')}
+        ${row(true, 'Eventos de compra', 'view_item, add_to_cart, begin_checkout y purchase (con número de pedido y monto).')}
+        ${row(s.ga4_id ? null : undefined, 'GA4', s.ga4_id ? 'Está cargado directo <b>y</b> puede estar en Tag Manager: si lo agregaste en GTM, borrá el ID en Configuración para no contar doble.' : 'Agregá la etiqueta de Google (GA4) dentro de Tag Manager.')}
+      </div>
+      <div class="card"><h2>Accesos directos</h2>
+        <p class="g-links"><a class="btn ghost" target="_blank" rel="noopener" href="https://tagmanager.google.com/">Abrir Tag Manager</a><a class="btn ghost" target="_blank" rel="noopener" href="https://analytics.google.com/">Abrir Google Analytics</a>${s.looker_url ? `<a class="btn ghost" target="_blank" rel="noopener" href="${esc(s.looker_url.replace('/embed/', '/'))}">Abrir informe</a>` : ''}</p>
+        <h2 style="margin-top:18px">Para que GA4 mida bien (en Tag Manager)</h2>
+        <ol class="g-steps"><li>Etiqueta nueva → <b>Etiqueta de Google</b> con tu ID G-… → activador <b>Initialization - All Pages</b>.</li>
+        <li>En esa etiqueta, <b>Configuración</b> → parámetro <code>send_page_view</code> = <code>false</code>. La tienda ya manda las páginas vistas y las compras sola; así no se cuentan doble.</li>
+        <li>No crees otra etiqueta de page_view.</li>
+        <li><b>Vista previa</b> para probar y después <b>Enviar → Publicar</b>.</li></ol></div>
+    </div>`;
 }
 
 async function customers() {
@@ -862,7 +903,8 @@ async function settings() {
         </div>
         <div class="card"><h2>Píxel y estadísticas <small>Las estadísticas propias ya funcionan solas (menú Estadísticas)</small></h2>
           ${F('meta_pixel_id', 'ID del píxel de Meta (Instagram / Facebook)', 'Solo el número (ej: 123456789012345). Se saca en Meta Business Suite → Administrador de eventos → Conectar datos → Web. Sirve para medir anuncios y ver edad y género del público.')}
-          ${F('ga4_id', 'ID de Google Analytics 4 (opcional)', 'Empieza con G- (ej: G-AB12CD34EF). Se saca en analytics.google.com → Administrar → Flujos de datos.')}
+          ${F('ga4_id', 'ID de Google Analytics 4 (opcional)', 'Dejalo vacío si GA4 ya está dentro de Google Tag Manager (si no, se cuenta doble). Empieza con G-.')}
+          ${F('looker_url', 'Informe de Looker Studio (opcional)', 'El link de tu informe de Google (lookerstudio.google.com/reporting/…). Se ve en Estadísticas → Google.')}
           <div class="hint">Si cargás alguno, la tienda muestra un aviso de cookies y solo los activa si la persona acepta (lo exige la ley en España y Argentina).</div>
         </div>
         <div class="card"><h2>Productos sin stock</h2>
@@ -1032,7 +1074,7 @@ async function route() {
     else if (a === 'clientes') await customers();
     else if (a === 'talles' && b) await sizechartForm(b);
     else if (a === 'talles') await sizecharts();
-    else if (a === 'estadisticas') await stats();
+    else if (a === 'estadisticas') await stats(b);
     else if (a === 'giftcards') await giftcards();
     else if (a === 'promos' && b) await promoForm(b);
     else if (a === 'promos') await promos();

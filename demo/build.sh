@@ -12,6 +12,13 @@ BAR='<div style="background:#2B2019;color:#F4EEE5;font:12px DM Sans,Inter,sans-s
 sed -e 's|href="/store.css"|href="store.css"|; s|src="/store.js"|src="store.js"|; s|href="/img/|href="img/|g; s|href="/fonts/|href="fonts/|g' \
     -e 's|<title>Juana Love Macramé</title>|<title>Juana Love Macramé</title>\n<meta name="claude:search" content="Demo de tienda online de prendas de macramé tejidas a mano en colores tierra, con catálogo, carrito lateral y checkout. Incluye un panel de administración tipo Tiendanube para cargar productos y gestionar ventas.">|' \
     -e "s|<body>|<body>\n$BAR|" -e 's|<script src="store.js"></script>|<script src="core.js"></script>\n<script src="demo-adapter.js"></script>\n<script src="store.js"></script>|' public/index.html > $O/index.html
+# La demo no manda datos a Google Tag Manager (queda solo la marca del contenedor para el panel)
+python3 - <<PY
+import re
+p="$O/index.html"; s=open(p).read()
+s=re.sub(r'<!-- Google Tag Manager.*?<!-- Fin Google Tag Manager -->', '<!-- GTM-M534VB82 (desactivado en la demo) -->', s, flags=re.S)
+open(p,"w").write(s)
+PY
 sed -e "s|'/img/|'img/|g" public/store.js > $O/store.js
 cp public/store.css $O/store.css
 # Panel
